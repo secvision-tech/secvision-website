@@ -4974,7 +4974,7 @@ function closeManageProfile(){
 }
 function manageProfileHtml(){
   return '<div id="manageProfilePopup" style="display:none;position:fixed;inset:0;background:rgba(10,20,40,.85);z-index:1200;justify-content:center;align-items:center">'
-    +'<div style="background:#fff;border-radius:8px;width:96%;max-width:640px;max-height:90vh;overflow-y:auto;padding:1.2rem;box-shadow:0 8px 30px rgba(0,0,0,.5)">'
+    +'<div id="mpBox" style="background:#fff;border-radius:8px;width:96%;max-width:640px;max-height:90vh;overflow-y:auto;padding:1.2rem;box-shadow:0 8px 30px rgba(0,0,0,.5);transition:max-width .15s ease">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.6rem;gap:.5rem">'
     +'<button onclick="mpNav(-1)" id="mpPrevBtn" title="Previous consultant" style="border:1px solid var(--g100);background:#fff;border-radius:4px;font-size:.8rem;cursor:pointer;padding:.1rem .5rem;margin-right:.4rem">‹</button><h3 id="mpTitle" style="margin:0;font-size:.85rem;color:var(--pri);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Manage Profile</h3><button onclick="mpNav(1)" id="mpNextBtn" title="Next consultant" style="border:1px solid var(--g100);background:#fff;border-radius:4px;font-size:.8rem;cursor:pointer;padding:.1rem .5rem;margin:0 .4rem">›</button>'
     +'<div id="mpNav" style="display:none;align-items:center;gap:.3rem;white-space:nowrap">'
@@ -5390,10 +5390,12 @@ async function mjDeleteJob(jobId){
 }
 
 // ===== #583 Consultant document vault (tab) =====
+// #690: the Matching tab holds wide tables (matching jobs, screenings) — widen the popup there, keep the form width elsewhere
+function mpSizeBox(t){var bx=document.getElementById('mpBox');if(bx)bx.style.maxWidth=(t==='match')?'1240px':'640px'}
 function mpShowTab(t){
   var TABS={profile:['mpTabProfile','mpTabBtnProfile'],match:['mpTabMatch','mpTabBtnMatch'],place:['mpTabPlace','mpTabBtnPlace'],docs:['mpTabDocs','mpTabBtnDocs']};
   if(!TABS[t])t='profile';
-  window._mpActiveTab=t;
+  window._mpActiveTab=t;mpSizeBox(t);
   Object.keys(TABS).forEach(function(k){
     var pane=document.getElementById(TABS[k][0]),btn=document.getElementById(TABS[k][1]);
     if(pane)pane.style.display=(k===t)?'':'none';
@@ -5710,6 +5712,7 @@ function renderManageProfile(){
     +'<div id="mpTabMatch" style="display:none">'+hMatch+'</div>'
     +'<div id="mpTabPlace" style="display:none">'+hPlace+'</div>'
     +'<div id="mpTabDocs" style="display:none"></div>';
+  mpSizeBox(window._mpActiveTab||'profile');   // #690: reopening on the Profile tab returns to the normal width
   if(window._mpActiveTab&&window._mpActiveTab!=='profile')mpShowTab(window._mpActiveTab);
   // #419: show any previously-saved matched jobs immediately (no scoring, free).
   loadSavedMatchJobs();
