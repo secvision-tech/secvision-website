@@ -250,6 +250,10 @@ exports.handler = async function (event) {
       var total = await col.countDocuments(filter);
       var list = await col.find(filter).sort(sort).skip(skip).limit(limit).toArray();
 
+      // #689: the match badge uses the configured threshold (settings.match_config), 60 when unset
+      var matchThr = 60;
+      try { var mCfg = await db.collection('settings').findOne({ _id: 'match_config' }); var mT = mCfg ? Math.round(Number(mCfg.threshold)) : NaN; if (mT >= 56 && mT <= 95) matchThr = mT; } catch (e) {}
+
       // apply auto-availability, persist any that auto-freed
       var freedOps = [];
       list.forEach(function (p) {
@@ -273,7 +277,7 @@ exports.handler = async function (event) {
         var bCache = Object.assign({}, p.matchCache || {}, p.jobMatchCache || {});
         Object.keys(bCache).forEach(function (k) {
           var e = bCache[k];
-          if (e && e.overall >= 60 && !bRemoved[k] && !bHave[k]) {
+          if (e && e.overall >= matchThr && !bRemoved[k] && !bHave[k]) {
             bCount++; bHave[k] = 1;
             if (e.overall > bTop) bTop = e.overall;
           }

@@ -33,7 +33,13 @@ const hdrs = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization'
 };
 
-const MATCH_THRESHOLD = 60;           // >=60% to be a proposable match
+// #689: the proposable-match threshold is configuration, not a constant. 60 is only the default; the live
+// value is held in settings {_id:'match_config', threshold} and loaded at the start of every invocation
+// (loadMatchConfig). The range starts at 56 because saved scores for cross-country on-site pairs were
+// computed with the 0.55 tier (best case 55), so any threshold of 56+ keeps them excluded without re-scoring.
+const DEFAULT_MATCH_THRESHOLD = 60;
+const MATCH_THRESHOLD_MIN = 56, MATCH_THRESHOLD_MAX = 95;
+let MATCH_THRESHOLD = DEFAULT_MATCH_THRESHOLD;
 const PAGE_SIZE = 10;                  // profiles shown per page
 const FETCH_BATCH = 50;               // profiles pulled from Apify per top-up
 const CACHE_COLLECTION = 'consultant_profiles';
@@ -753,13 +759,34 @@ async function scoreJobsForConsultant(consultant, jobs, weights) {
 // MATCH_THRESHOLD can never be proposed. That only holds while tier < threshold, so the tier is
 // derived from the threshold (never above threshold - 5 points) instead of being an independent
 // constant — lowering MATCH_THRESHOLD can no longer silently re-admit cross-country on-site pairs.
-const LOC_ONSITE_OTHER = Math.min(0.55, (MATCH_THRESHOLD - 5) / 100);
 const LOC_PENALTY = {
-  onsite:  { sameCountry: 1.00, otherCountry: LOC_ONSITE_OTHER },  // heavy: below threshold => excluded by arithmetic
+  onsite:  { sameCountry: 1.00, otherCountry: 0.55 },              // heavy: below threshold => excluded by arithmetic (set by applyMatchThreshold)
   remote:  { sameCountry: 1.00, otherCountry: 0.90 },              // light: ~10% cut
   unknown: { sameCountry: 1.00, otherCountry: 0.75 }               // middle ground
 };
-if (!(LOC_PENALTY.onsite.otherCountry * 100 < MATCH_THRESHOLD)) throw new Error('#671 invariant: on-site cross-country location tier must stay below MATCH_THRESHOLD');
+// #689: one place sets the threshold AND the tier derived from it, and asserts the #671 invariant each time.
+function applyMatchThreshold(t) {
+  t = Math.round(Number(t));
+  if (!isFinite(t)) t = DEFAULT_MATCH_THRESHOLD;
+  t = Math.min(MATCH_THRESHOLD_MAX, Math.max(MATCH_THRESHOLD_MIN, t));
+  var tier = Math.min(0.55, (t - 5) / 100);
+  if (!(tier * 100 < t)) throw new Error('#671 invariant: on-site cross-country location tier must stay below MATCH_THRESHOLD');
+  MATCH_THRESHOLD = t;
+  LOC_PENALTY.onsite.otherCountry = tier;
+  hdrs['X-Match-Threshold'] = String(t);   // the UI reads this header so its labels and colours follow the setting
+  return t;
+}
+applyMatchThreshold(DEFAULT_MATCH_THRESHOLD);
+var _matchCfgAt = 0;
+async function loadMatchConfig(db, force) {
+  if (!force && Date.now() - _matchCfgAt < 30000) return MATCH_THRESHOLD;   // warm instance: re-read at most every 30 s
+  try {
+    var mcDoc = await db.collection('settings').findOne({ _id: 'match_config' });
+    applyMatchThreshold(mcDoc && mcDoc.threshold != null ? mcDoc.threshold : DEFAULT_MATCH_THRESHOLD);
+    _matchCfgAt = Date.now();
+  } catch (e) { /* settings unreadable: keep the value already in force */ }
+  return MATCH_THRESHOLD;
+}
 
 function jobIsRemote(req) {
   // #572: the remote field itself is authoritative when it carries an explicit value —
@@ -1069,6 +1096,7 @@ exports.handler = async function (event) {
 
   try {
     var db = await getDb();
+    await loadMatchConfig(db);   // #689: threshold from configuration
     var jobsCol = db.collection('jobs');
     var cacheCol = db.collection(CACHE_COLLECTION);
     var weights = DEFAULT_WEIGHTS;
@@ -2090,6 +2118,19 @@ exports.handler = async function (event) {
       if (!clean.length) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'No valid variants' }) };
       await db.collection('settings').updateOne({ _id: 'match_sourcing' }, { $set: { variants: clean, updatedAt: new Date() } }, { upsert: true });
       return { statusCode: 200, headers: hdrs, body: JSON.stringify({ saved: true, variants: clean }) };
+    }
+
+    // ---- ACTION: getMatchConfig / setMatchConfig (#689 proposable-match threshold) ----
+    if (action === 'getMatchConfig') {
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ threshold: MATCH_THRESHOLD, defaultThreshold: DEFAULT_MATCH_THRESHOLD, min: MATCH_THRESHOLD_MIN, max: MATCH_THRESHOLD_MAX, onsiteCrossCountryTier: LOC_PENALTY.onsite.otherCountry, canEdit: /^(super_admin|admin)$/.test(String(authUser.role || '')) }) };
+    }
+    if (action === 'setMatchConfig') {
+      if (!/^(super_admin|admin)$/.test(String(authUser.role || ''))) return { statusCode: 403, headers: hdrs, body: JSON.stringify({ error: 'Admin role or above required' }) };
+      var newThr = Number(body.threshold);
+      if (!isFinite(newThr) || Math.round(newThr) !== newThr || newThr < MATCH_THRESHOLD_MIN || newThr > MATCH_THRESHOLD_MAX) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'Threshold must be a whole number between ' + MATCH_THRESHOLD_MIN + ' and ' + MATCH_THRESHOLD_MAX }) };
+      await db.collection('settings').updateOne({ _id: 'match_config' }, { $set: { threshold: newThr, updatedAt: new Date(), updatedBy: authUser.email } }, { upsert: true });
+      await loadMatchConfig(db, true);
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ saved: true, threshold: MATCH_THRESHOLD }) };
     }
 
     // ---- ACTION: getWeights / setWeights (super admin later) ----
