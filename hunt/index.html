@@ -180,7 +180,9 @@ tr.row-hl td{background:rgba(8,145,178,.08)!important}
 /* Role-based visibility via body class */
 body.role-viewer #exportBtns,body.role-pending #exportBtns,body.role-viewer #dbExportBtns,body.role-pending #dbExportBtns{display:none!important}
 body.role-viewer .edit-btn{display:none!important}
-.dm{background:#fff;border-radius:14px;max-width:720px;width:100%;max-height:85vh;overflow-y:auto;box-shadow:0 30px 80px rgba(0,0,0,.25)}
+.dm{background:#fff;border-radius:14px;max-width:720px;width:100%;max-height:85vh;overflow-y:auto;box-shadow:0 30px 80px rgba(0,0,0,.25);transition:max-width .15s ease}
+/* #692: job popup widens when it shows the Matched Candidates table; text sections keep a readable line length */
+.dm.dm-wide{max-width:1180px}.dm.dm-wide .dm-sec p,.dm.dm-wide .dm-sec li{max-width:100ch}
 .dm-h{background:var(--pri);padding:1rem 1.2rem;border-radius:14px 14px 0 0;display:flex;justify-content:space-between;align-items:center}
 .dm-h h3{color:#fff;font-family:'Playfair Display',serif;font-size:1rem}
 .dm-close{background:none;border:none;color:rgba(255,255,255,.6);font-size:1.4rem;cursor:pointer}.dm-close:hover{color:#fff}
@@ -510,7 +512,7 @@ body.role-viewer .edit-btn{display:none!important}
   <div class="footer">&copy; 2025 - 2026 SecVision Technologies, LLP. All Rights Reserved.</div>
 </div>
 <div class="do" id="detailOverlay" onclick="if(event.target===this)closeDet()">
-  <div class="dm"><div class="dm-h"><button onclick="detNav(-1)" id="detPrevBtn" title="Previous job" style="border:1px solid var(--g100);background:#fff;border-radius:4px;font-size:.8rem;cursor:pointer;padding:.1rem .5rem;margin-right:.4rem">‹</button><h3 id="detTitle">Details</h3><button onclick="detNav(1)" id="detNextBtn" title="Next job" style="border:1px solid var(--g100);background:#fff;border-radius:4px;font-size:.8rem;cursor:pointer;padding:.1rem .5rem;margin:0 .4rem">›</button><button class="dm-close" onclick="closeDet()">&times;</button></div><div class="dm-body" id="detBody"></div></div>
+  <div class="dm" id="detBox"><div class="dm-h"><button onclick="detNav(-1)" id="detPrevBtn" title="Previous job" style="border:1px solid var(--g100);background:#fff;border-radius:4px;font-size:.8rem;cursor:pointer;padding:.1rem .5rem;margin-right:.4rem">‹</button><h3 id="detTitle">Details</h3><button onclick="detNav(1)" id="detNextBtn" title="Next job" style="border:1px solid var(--g100);background:#fff;border-radius:4px;font-size:.8rem;cursor:pointer;padding:.1rem .5rem;margin:0 .4rem">›</button><button class="dm-close" onclick="closeDet()">&times;</button></div><div class="dm-body" id="detBody"></div></div>
 </div>
 <script>
 var msalConfig={auth:{clientId:'dc517c46-dcf0-4d38-80e0-3cda854a5d59',authority:'https://login.microsoftonline.com/06f8ce50-3995-4966-9e25-7cfd7cd94a81',redirectUri:location.origin+'/hunt/',postLogoutRedirectUri:location.origin+'/hunt/'},cache:{cacheLocation:'sessionStorage'}};
@@ -2269,6 +2271,7 @@ async function saveJobPdf(i){
   doc.save(fn);
 }
 function closeDet(){
+  detSizeBox(false);   // #692
   if(window._jobChanged){window._jobChanged=false;try{if(typeof searchDb==='function')searchDb()}catch(e){}}
   var ov=document.getElementById('detailOverlay');
   ov.classList.remove('open');
@@ -7214,6 +7217,8 @@ function candDetailRow(c,cols){
     +'<div style="flex:1;min-width:240px;font-size:.62rem;color:#374151">'+(c.reason?'<b>Reason:</b> '+esc(c.reason):'')+((c.flags&&c.flags.length)?'<div style="color:#92400E;margin-top:.2rem">⚑ '+c.flags.map(esc).join(' · ')+'</div>':'')+'</div></div></td></tr>';
 }
 function candToggleDetail(sid,btn){var r=document.querySelector('tr.cand-detail[data-for="'+sid+'"]');if(!r)return;var open=r.style.display==='none';r.style.display=open?'':'none';btn.textContent=open?'▾':'▸'}
+// #692: widen the job popup only while it holds saved matched candidates
+function detSizeBox(wide){var bx=document.getElementById('detBox');if(bx)bx.classList.toggle('dm-wide',!!wide)}
 async function loadJobCandidates(){
   var wrap=document.getElementById('jobCandidates');if(!wrap||!jobCandidatesJobId)return;
   wrap.innerHTML='<div style="font-size:.62rem;color:var(--g5)">Loading matched candidates...</div>';
@@ -7237,6 +7242,7 @@ async function loadJobCandidates(){
     if(!list.length){
       _candidateNav=[];
       var _rawN=(d.candidates||[]).length;
+      detSizeBox(_rawN>0);   // #692
       if(_rawN&&window._candFilterVal){   // #690: saved candidates exist, the filter hid them - say so and let the user clear it
         wrap.innerHTML=header+'<div style="margin-bottom:.35rem"><input id="candFilterBox" placeholder="🔎 Filter candidates (name, role, location, type, pipeline)" value="'+esc(window._candFilterVal)+'" oninput="candFilterInput(this.value)" style="width:100%;max-width:380px;padding:.28rem .45rem;font-size:.66rem;border:1px solid var(--g100);border-radius:4px"></div>'
           +'<div style="font-size:.62rem;color:var(--g4);padding:.4rem 0">None of the '+_rawN+' saved candidates match the filter "'+esc(window._candFilterVal)+'". <button onclick="window._candFilterVal=\'\';window._candPage=1;loadJobCandidates()" style="padding:.15rem .5rem;border:1px solid var(--g2);background:#fff;border-radius:4px;font-size:.58rem;cursor:pointer">Clear filter</button></div></div>';
@@ -7291,6 +7297,7 @@ async function loadJobCandidates(){
       +(window._candPage<candPages?'<button onclick="window._candPage++;loadJobCandidates()" style="padding:.15rem .5rem;border:1px solid var(--g2);background:#fff;border-radius:4px;font-size:.58rem;cursor:pointer">Next ›</button>':'')+'</div>'}
     h+='</div>';
     wrap.innerHTML=h;
+    detSizeBox(true);   // #692
     attachColResizers('candTable');
     autoTranslateProfiles(list,function(){loadJobCandidates()});   // #595b
     // Bind delete buttons (data attributes avoid inline-quote breakage on names like O'Brien)
