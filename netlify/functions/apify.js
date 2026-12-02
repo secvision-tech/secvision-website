@@ -994,10 +994,25 @@ exports.handler = async function(event) {
       var CERT_RE = /CISSP|CISM|CISA|CEH|OSCP|OSCE|GPEN|GCIH|GCIA|GCED|GCFA|GCFE|GNFA|GMON|GSEC|GREM|GWAPT|CompTIA\s*Security\+|CompTIA\s*CySA\+|CompTIA\s*CASP\+|CompTIA\s*Network\+|CompTIA\s*Server\+|CompTIA\s*A\+|CompTIA\s*Linux\+|CompTIA\s*Cloud\+|CompTIA\s*PenTest\+|CompTIA\s*SecurityX|(?<![\w+])Security\+|(?<![\w+])Network\+|(?<![\w+])CySA\+|(?<![\w+])PenTest\+|(?<![\w+])CASP\+|SC-100|SC-200|SC-300|SC-400|AZ-\d{3}|DP-\d{3}|AI-\d{3}|MS-\d{3}|PL-\d{3}|CCSP|CCNA|CCNP|CRISC|SSCP|SANS|GIAC|ITIL|PCNSE|SABSA|NSE\s*[4-8]|Fortinet\s*NSE|Azure\s*Security\s*Engineer(?:\s*Associate)?/gi;
       var COMP_RE = /SOC\s*2|ISO\s*27001|NIST\s*(?:SP\s*)?800-53|NIST\s*(?:SP\s*)?800-61|NIST\s*(?:SP\s*)?800-171|NIST\s*CSF|PCI[\s-]*DSS|HIPAA|GDPR|FedRAMP|HITRUST|CMMC|CCPA|FISMA|SOX|COBIT|CIS\s*Controls|MITRE\s*ATT&CK|Zero\s*Trust|NERC\s*CIP|OWASP\s*Top\s*10|NIST\s*RMF|STIX[\s\/]*TAXII|\bCIS\b|\bNIST\b/gi;
 
+      // #695: a short all-letter token (GRE, Scala, Rust, Perl, IAM, PAM ...) counts only when it stands alone, so
+      // "escalation" is not Scala, "progress" is not GRE and "Zero Trust" is not Rust. A plural "s" is allowed (VPNs).
+      function tokenMatches(text, re) {
+        var out = [], m, rx = new RegExp(re.source, re.flags.indexOf('g') < 0 ? re.flags + 'g' : re.flags);
+        while ((m = rx.exec(text))) {
+          var v = m[0]; if (!v) { rx.lastIndex++; continue; }
+          if (v.length <= 5 && /^[A-Za-z]+$/.test(v)) {
+            var b = text.charAt(m.index - 1), a = text.charAt(m.index + v.length), a2 = text.charAt(m.index + v.length + 1);
+            if (/[A-Za-z]/.test(b)) continue;
+            if (/[A-Za-z]/.test(a) && !(/s/i.test(a) && !/[A-Za-z]/.test(a2))) continue;
+          }
+          out.push(v);
+        }
+        return out;
+      }
       function uniqueMatch(text, re) {
         if (!text) return [];
         var NORM = {'java':'Java','javascript':'JavaScript','typescript':'TypeScript','.net':'.NET','.net core':'.NET Core','c#':'C#','c++':'C++','rust':'Rust','scala':'Scala','kotlin':'Kotlin','shell script':'Shell Scripting','shell scripting':'Shell Scripting','ruby':'Ruby','perl':'Perl','python':'Python','bash':'Bash','powershell':'PowerShell','golang':'Golang','siem':'SIEM','soar':'SOAR','edr':'EDR','xdr':'XDR','ndr':'NDR','ids/ips':'IDS/IPS','dlp':'DLP','waf':'WAF','casb':'CASB','cspm':'CSPM','cwpp':'CWPP','cnapp':'CNAPP','iam':'IAM','pam':'PAM','mfa':'MFA','sso':'SSO','ueba':'UEBA','tcp/ip':'TCP/IP','dns':'DNS','vpn':'VPN','ipsec':'IPSec','sast':'SAST','dast':'DAST','ci/cd':'CI/CD','devsecops':'DevSecOps','spl':'SPL','kql':'KQL','yara':'YARA','aws':'AWS','gcp':'GCP','azure':'Azure','python':'Python','bash':'Bash','powershell':'PowerShell','golang':'Golang','splunk':'Splunk','crowdstrike':'CrowdStrike','sentinelone':'SentinelOne','microsoft sentinel':'Microsoft Sentinel','microsoft defender':'Microsoft Defender','zero trust':'Zero Trust','mitre att&ck':'MITRE ATT&CK','cyber kill chain':'Cyber Kill Chain','rbac':'RBAC','grc':'GRC','osint':'OSINT'};
-        var m = text.match(re) || [], seen = {};
+        var m = tokenMatches(text, re), seen = {};
         return m.filter(function(v) { var k = v.toLowerCase().trim(); if (seen[k]) return false; seen[k] = true; return true; }).map(function(v) {
           var k = v.toLowerCase().trim(); return NORM[k] || v;
         }).slice(0, 12);

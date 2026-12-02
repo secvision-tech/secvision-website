@@ -4116,6 +4116,22 @@ async function saveMatchThreshold(){
     if(d.error){st.textContent='⚠️ '+d.error;return}window._matchThreshold=d.threshold;st.textContent='✅ Saved: '+d.threshold+'%';setTimeout(loadMatchThreshold,1200);
   }catch(e){st.textContent='⚠️ '+e.message}
 }
+// #694/#695: one-off maintenance - re-check saved jobs against the corrected nearshore and tool-name rules (no AI)
+async function recheckJobFacts(){
+  var st=document.getElementById('rcStatus'),btn=document.getElementById('rcBtn');
+  if(!confirm('Re-check all saved jobs?\n\n- "Offshore OK" that was based only on the word "nearshore" becomes "unknown".\n- Tool names picked up from inside other words are removed.\n\nNo AI cost. Saved matches for changed jobs will show as stale and be re-scored on the next match run.'))return;
+  btn.disabled=true;var after=null,scanned=0,off=0,tools=0,samples=[];
+  try{
+    for(var guard=0;guard<200;guard++){
+      st.textContent='Checking… '+scanned+' jobs so far';
+      var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'recheckJobFacts',after:after})});var d=await r.json();
+      if(d.error){st.textContent='⚠️ '+d.error;break}
+      scanned+=d.scanned||0;off+=d.offshoreChanged||0;tools+=d.toolsCleaned||0;samples=samples.concat(d.samples||[]).slice(0,5);after=d.after;
+      if(d.done||!d.after){st.textContent='✅ '+scanned+' jobs checked · offshore verdict corrected on '+off+' · tools cleaned on '+tools;if(samples.length)st.title=samples.join('\n');break}
+    }
+  }catch(e){st.textContent='⚠️ '+e.message}
+  btn.disabled=false;
+}
 async function loadAutomation(){
   loadMatchThreshold();
   var st=document.getElementById('auStatus');st.textContent='Loading…';
@@ -7980,6 +7996,10 @@ function downloadFile(content,name,type){
       <div><label class="set-label">Match threshold % (score needed for a consultant to count as a match)</label><input id="mtThreshold" type="number" min="56" max="95" step="1" class="set-input" style="max-width:120px"></div>
       <button id="mtSaveBtn" onclick="saveMatchThreshold()" style="display:none;padding:.35rem .8rem;background:var(--ac);color:#fff;border:none;border-radius:4px;font-size:.65rem;cursor:pointer;font-family:'DM Sans',sans-serif;font-weight:600">💾 Save threshold</button>
       <span id="mtStatus" style="font-size:.6rem;color:var(--g5)"></span>
+    </div>
+    <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem">
+      <button id="rcBtn" onclick="recheckJobFacts()" title="Re-checks saved jobs with the corrected rules, without any AI cost: 'offshore OK' that was based only on 'nearshore' becomes 'unknown', and tool names picked up from inside other words (Scala from 'escalation') are removed." style="padding:.3rem .7rem;border:1px solid var(--g2);background:#fff;border-radius:4px;font-size:.62rem;cursor:pointer;font-family:'DM Sans',sans-serif">🔁 Re-check saved jobs (offshore verdict, tools)</button>
+      <span id="rcStatus" style="font-size:.6rem;color:var(--g5)"></span>
     </div>
     <div style="display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem">
       <button id="auSaveBtn" onclick="saveAutomation()" style="padding:.35rem .8rem;background:var(--ac);color:#fff;border:none;border-radius:4px;font-size:.65rem;cursor:pointer;font-family:'DM Sans',sans-serif;font-weight:600">💾 Save</button>

@@ -11,7 +11,7 @@ var RX = {
   c2cLikely: /\b(staff\s+augmentation|staff\s+aug|t\s*&\s*m|time\s+and\s+materials|all\s+visas?\s+(accepted|ok|welcome)|h[\s-]?1b|ead|gc\s*\/\s*usc|usc\s*\/\s*gc|opt\s*\/\s*cpt|hourly\s+rate|rate\s*[:\-]\s*\$?\d|\$\s?\d{2,3}\s*\/\s*(hr|hour)|duration\s*[:\-]|\d+\s*(\+)?\s*months?\s+(contract|extension)|extension\s+possible|contract\s+to\s+hire|c2h)\b/i,
   w2Contract: /\b(contract[\s-]*to[\s-]*hire|c2h|cth\b|temp[\s-]*to[\s-]*(perm|hire)|w[\s-]?2\b(?![\s\/]*(\/|or|and)\s*(c2c|1099))|w2\s+contract|w-2\s+contract|contract\s+w2|on\s+our\s+w2|w2\s+hourly|benefits\s+eligible\s+contract)\b/i,
   directHire: /\b(direct\s+hire|permanent\s+(position|role|employee)|full[\s-]*time\s+employee|fte\b|salary\s*[:\-]|annual\s+salary|401\s*\(?k\)?|paid\s+time\s+off|\bpto\b|health\s+insurance|equity|stock\s+options|bonus\s+eligible)\b/i,
-  offshoreYes: /\b(offshore|off-shore|nearshore|remote\s*[\-–:]\s*india|from\s+india|india[\s-]*based|work\s+from\s+india|global\s+remote|remote\s*[\-–:]\s*(anywhere|worldwide|global)|any\s+location|ist\s+(overlap|hours|shift)|overlap\s+with\s+(us|est|pst|edt|pdt)|us\s+hours\s+overlap|night\s+shift\s+ist)\b/i,
+  offshoreYes: /\b(offshore|off-shore|remote\s*[\-–:]\s*india|from\s+india|india[\s-]*based|work\s+from\s+india|global\s+remote|remote\s*[\-–:]\s*(anywhere|worldwide|global)|any\s+location|ist\s+(overlap|hours|shift)|overlap\s+with\s+(us|est|pst|edt|pdt)|us\s+hours\s+overlap|night\s+shift\s+ist)\b/i,
   // #622/#623: US clearance / federal- or state-program signals (CJIS, background checks, nationwide) ⇒ US-person work, never offshoreable
   clearance: /\b(public\s+trust|(secret|top\s+secret|ts\/sci|dod|dhs|doe|government|security|federal)\s+clearance|clearance\s*[:\-]\s*[a-z]|(active|current|interim)\s+clearance|(obtain|hold|maintain)\s+(and\s+maintain\s+)?(a\s+|an\s+)?(\w+\s+){0,2}clearance|clearance\s+(is\s+)?required|federal\s+(program|contract|client|agency|cybersecurity|government)|fedramp|fisma|nist\s+800-53|u\.?s\.?\s+person(s)?\s+only|must\s+be\s+(a\s+)?u\.?s\.?\s+person|cjis|open\s+to\s+candidates\s+nationwide|nationwide\s+(candidates|remote)|state\s+of\s+[A-Z][a-z]+(\s+[A-Z][a-z]+)?\b|state\s+(agency|agencies|government)|(criminal|credit)\s+(and\s+(criminal|credit)\s+)?background\s+checks?|fingerprint)\b/i,
   // #622: an annual salary band ($70,000 - $90,000 / $70K-$90K / 70k-90k per year) with no hourly rate ⇒ salaried hire
@@ -82,7 +82,7 @@ var AI_PROMPT = [
   '  "workAuth": "none" | "usc-only" | "usc-gc" | "no-sponsorship" | "visa-independent" | "any-visa",',
   '  "clearance": "none" | "public-trust" | "secret" | "ts-sci" | "cjis" | "other",',
   '  "payType": "hourly" | "annual" | "per-task" | "none",',
-  '  "offshoreStated": "yes" | "no" | "unstated",',
+  '  "offshoreStated": "yes" | "nearshore" | "no" | "unstated",',
   '  "jdCity": "<city, state/country named as the work location in the body, or empty>",',
   '  "technologies": ["<up to 12 specific products, platforms, standards or services the posting names, e.g. Amazon Security Lake, OCSF, Splunk ES, Microsoft Sentinel, CrowdStrike, Zscaler ZPA, Terraform, CyberArk; include programming/scripting languages the posting names such as Python, Java, .NET, JavaScript, C++, Bash, PowerShell — most specific first; no generic words like security, cloud, tools>"],',
   '  "domain": "soc-operations" | "detection-engineering" | "siem-engineering" | "cloud-security" | "cloud-architecture" | "iam-pam" | "appsec-devsecops" | "grc-compliance" | "network-security" | "vulnerability-mgmt" | "threat-intel-hunting" | "incident-response" | "ot-ics" | "data-security" | "security-architecture" | "other",',
@@ -97,7 +97,7 @@ var AI_PROMPT = [
   '- locality: "must-be-local" for "candidate must be local" / "locals only"; "state-residents" for residency in a named state; "nationwide-US" for "anywhere in the US" / "open to candidates nationwide" / "remote - US"; "country-only" when the posting restricts to a named country other than the US; else "none".',
   '- clearance: any government clearance, Public Trust, CJIS, or "must be able to obtain a clearance" counts. State or federal program work with background checks beyond a routine check -> "other".',
   '- payType: "annual" when a yearly salary figure is given (e.g. $90,000 - $120,000, $85K/yr, per annum); "hourly" for $/hr; "per-task" for per-task/per-item payment.',
-  '- offshoreStated: "yes" only if the REQUIREMENT says offshore / nearshore / India-based / global remote / any location is acceptable; "no" if it says US-based only, must reside in the US, no offshore, onshore only; else "unstated".',
+  '- offshoreStated: "yes" only if the REQUIREMENT says offshore / India-based / global remote / work from anywhere / any location is acceptable; "nearshore" if it welcomes only nearshore, nearby-country or same-region candidates and does not say offshore (nearshore is NOT offshore); "no" if it says US-based only, must reside in the US, no offshore, onshore only; else "unstated".',
   '- technologies: exact product/standard names as written in the posting (keep version numbers like OCSF v1.5); include cloud services (AWS Glue, Athena, CloudWatch), security platforms, IaC and scripting only if named. Empty array if none.',
   '- domain: the single best label for what the role mainly does.',
   '- evidence: up to 3 short verbatim quotes (under 100 characters each), one for each decisive field. Prefer the sentence that decided workMode/locality/clearance. Inside a quote, replace any double-quote character with a single quote so the JSON stays valid.',
@@ -114,6 +114,8 @@ function deriveOffshore(c, job) {
   if (c.workAuth === 'usc-only' || c.workAuth === 'usc-gc' || c.workAuth === 'visa-independent') return { offshoreOk: 'no', why: 'work authorization: ' + c.workAuth };
   if (c.offshoreStated === 'no') return { offshoreOk: 'no', why: 'posting says US/onshore only' };
   if (c.payType === 'annual' && c.engagementModel === 'Direct-hire') return { offshoreOk: 'no', why: 'salaried employee hire' };
+  // #694: "nearshore candidates welcome" means nearby countries, not offshore - leave the verdict open so the match carries the confirm-offshore flag
+  if (c.offshoreStated === 'nearshore') return { offshoreOk: 'unknown', why: 'posting welcomes nearshore only, offshore not stated' };
   if (c.offshoreStated === 'yes') return { offshoreOk: 'yes', why: 'posting accepts offshore' };
   if (c.workAuth === 'any-visa') return { offshoreOk: 'yes', why: 'all visas accepted' };
   return { offshoreOk: 'unknown', why: '' };
@@ -147,8 +149,38 @@ var VERIFY = {
   auth: /citizen|green\s*card|\bgc\b|\busc\b|sponsor|visa|work\s+authori|eligib\w*\s+to\s+work|right\s+to\s+work|permanent\s+resident|national(s|ity)|clearance|security\s+check|ead\b|opt\b|h-?1b/i,
   local: /\blocal|resid|commut|relocat|based\s+in|must\s+(live|be\s+located)|within\s+\d+\s*(miles|km|hours?)|nationwide|anywhere\s+in\s+the\s+(us|usa|united\s+states)|remote\s*[-–:(]\s*(us|usa)\b|us[\s-]*based|in\s+the\s+(us|usa|united\s+states)\s+only/i,
   clearance: /clearance|public\s+trust|cjis|polygraph|vetting|bpss|\bsc\b|\bdv\b|secret|ts\/sci|security\s+check|background\s+(investigation|check)|dod|federal|government|baseline|nv1|nv2|reliability\s+status/i,
+  // #694: words that actually state offshore / any-location delivery ("nearshore" deliberately absent)
+  offshoreTrue: /\b(offshore|off-shore|india|global(ly)?\s+remote|remote\s*[\-–:(]\s*(anywhere|worldwide|global)|work\s+from\s+anywhere|anywhere\s+in\s+the\s+world|any\s+(location|country)|worldwide|location[\s-]*independent|ist\s+(overlap|hours|shift)|overlap\s+with\s+(us|est|pst|edt|pdt)|us\s+hours\s+overlap|all\s+visas)\b/i,
+  nearshore: /\bnear[\s-]*shore\b/i,
   onsite: /on-?site|in[\s-]office|in[\s-]person|at\s+the\s+(client|office|site)|office\s+based|site[\s-]based|hybrid|days?\s+(a|per)\s+(week|fortnight|month)|remote\s+flag:\s*(no|hybrid)|workplace\s*type/i
 };
+// #694: "offshore yes" must rest on words that state offshore or any-location delivery. A posting that only welcomes
+// nearshore candidates becomes "nearshore"; one with neither becomes "unstated". Company boilerplate is ignored.
+function recheckOffshoreStated(stated, text, adjusted) {
+  if (stated !== 'yes' && stated !== 'nearshore') return stated;
+  var body = String(text || '').replace(RX.offshoreBoilerplate, ' ');
+  if (stated === 'yes' && !VERIFY.offshoreTrue.test(body)) {
+    if (adjusted) adjusted.push('offshore unsupported');
+    return VERIFY.nearshore.test(body) ? 'nearshore' : 'unstated';
+  }
+  if (stated === 'nearshore' && !VERIFY.nearshore.test(body)) { if (adjusted) adjusted.push('nearshore unsupported'); return 'unstated'; }
+  return stated;
+}
+// #694: re-check a job that was classified before this rule existed, from its stored fields (no AI call).
+// Returns null when nothing changes, else the fields to $set.
+function reverifyOffshoreJob(job) {
+  var det = (job && job.engagementDetail) || {};
+  if (!job || job.offshoreOk !== 'yes' || det.offshoreStated !== 'yes') return null;
+  var adj = [], text = String(job.engagementEvidence || '').replace(/offshore yes \(posting accepts offshore\)/i, ' ') + ' \n ' + String(job.description || '').replace(/<[^>]+>/g, ' ');
+  var stated = recheckOffshoreStated('yes', text, adj);
+  if (stated === 'yes') return null;
+  var c = { clearance: det.clearance, workMode: det.workMode || job.workMode, locality: det.locality, workAuth: det.workAuth, payType: det.payType, engagementModel: job.engagementModel, offshoreStated: stated };
+  var d = deriveOffshore(c, job);
+  if (d.offshoreOk === 'yes') return null;   // still yes on other grounds (India-located, all visas)
+  var ev = String(job.engagementEvidence || '').replace(/offshore yes \(posting accepts offshore\)/i, 'offshore ' + d.offshoreOk + (d.why ? ' (' + d.why + ')' : ''));
+  if (ev.indexOf('offshore unsupported') < 0) ev += ' · [verified: offshore unsupported]';
+  return { offshoreOk: d.offshoreOk, engagementEvidence: ev, 'engagementDetail.offshoreStated': stated };
+}
 function verifyAgainstEvidence(c, desc) {
   var ev = (Array.isArray(c.evidence) ? c.evidence : []).map(String).join(' \n ');
   var all = ev + ' \n ' + String(desc || '');
@@ -160,6 +192,7 @@ function verifyAgainstEvidence(c, desc) {
   if (c.locality && c.locality !== 'none' && !inAll(VERIFY.local)) { c.locality = 'none'; c._adjusted.push('locality unsupported'); }
   if (c.clearance && c.clearance !== 'none' && !inAll(VERIFY.clearance)) { c.clearance = 'none'; c._adjusted.push('clearance unsupported'); }
   if ((c.workMode === 'onsite' || c.workMode === 'hybrid') && !inAll(VERIFY.onsite)) { c.workMode = 'unknown'; c._adjusted.push('workMode unsupported'); }
+  c.offshoreStated = recheckOffshoreStated(c.offshoreStated, all, c._adjusted);   // #694
   return c;
 }
 // Returns {model, offshoreOk, evidence, ai:{...}} or null when the API is not configured / fails.
@@ -274,4 +307,4 @@ function isSecurityRoleStrict(job, excludeCompanies) {
    /\bnist\s*(?:csf|800|rmf)/i, /\bcissp\b/i, /\boscp\b/i, /\bgcih\b/i, /\bconditional\s*access\b/i, /\bzero\s*trust\b/i, /\bdevsecops\b/i].forEach(function (re) { if (re.test(d)) n++; });
   return n >= 4;
 }
-module.exports = { isSecurityRoleStrict: isSecurityRoleStrict, EXCLUDE_COMPANIES_DEFAULT: EXCLUDE_COMPANIES_DEFAULT, isContractPosting: isContractPosting, classifyEngagement: classifyEngagement, classifyEngagementAI: classifyEngagementAI, aiSetFields: aiSetFields, extractJdLocation: extractJdLocation, isBareLocation: isBareLocation };
+module.exports = { isSecurityRoleStrict: isSecurityRoleStrict, EXCLUDE_COMPANIES_DEFAULT: EXCLUDE_COMPANIES_DEFAULT, isContractPosting: isContractPosting, classifyEngagement: classifyEngagement, classifyEngagementAI: classifyEngagementAI, reverifyOffshoreJob: reverifyOffshoreJob, aiSetFields: aiSetFields, extractJdLocation: extractJdLocation, isBareLocation: isBareLocation };

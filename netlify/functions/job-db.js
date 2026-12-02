@@ -125,6 +125,7 @@ exports.handler = async (event) => {
       getJob: ['super_admin', 'admin', 'manager', 'analyst', 'viewer'],
       getRecentContracts: ['super_admin', 'admin', 'manager', 'analyst', 'viewer'],
       classifyEngagementBackfill: ['super_admin', 'admin', 'manager'],   // #592
+      recheckJobFacts: ['super_admin', 'admin', 'manager'],   // #694/#695
       classifyEngagementAI: ['super_admin', 'admin', 'manager', 'analyst'],   // #636
       getEnrichmentStatus: ['super_admin', 'admin', 'manager', 'analyst'],
       // Pie chart searches: all
@@ -244,7 +245,7 @@ exports.handler = async (event) => {
     // Define RBAC rules per action
     var ACTION_ROLES = {
       'search': ALL_ACTIVE, 'getDashboard': ALL_ACTIVE, 'getJob': ALL_ACTIVE, 'deleteJob': ['super_admin', 'admin', 'manager'],
-      'getRecentContracts': ALL_ACTIVE, 'searchDashPie': ALL_ACTIVE, 'classifyEngagementBackfill': ['super_admin', 'admin', 'manager'], 'classifyEngagementAI': ['super_admin', 'admin', 'manager', 'analyst'],   // #592 / #636
+      'getRecentContracts': ALL_ACTIVE, 'searchDashPie': ALL_ACTIVE, 'classifyEngagementBackfill': ['super_admin', 'admin', 'manager'], 'recheckJobFacts': ['super_admin', 'admin', 'manager'], 'classifyEngagementAI': ['super_admin', 'admin', 'manager', 'analyst'],   // #592 / #636
       'searchContractByCountry': ALL_ACTIVE, 'searchContractBySkill': ALL_ACTIVE,
       // #336: company/job field edits are manager+ ; status is analyst+
       'updateField': MANAGER_UP, 'updateJob': MANAGER_UP, 'updateCompanyInfo': MANAGER_UP, 'updateCompanyName': MANAGER_UP,   // #613
@@ -1902,6 +1903,38 @@ exports.handler = async (event) => {
 
     // Get latest 100 contract jobs
     // ---- #592: classify engagement model (C2C / W2 / direct-hire) for jobs saved before the classifier existed ----
+    // ---- #694/#695: re-check saved jobs against the corrected rules, from stored text only (no AI call) ----
+    // (a) "offshore OK" that rested only on "nearshore" becomes offshore-unknown; (b) short tool names that occur
+    // only inside other words ("Scala" in "escalation", "GRE" in "progress") are removed. Paged: call again with
+    // the returned `after` until done is true. Changed jobs get a new requirement fingerprint, so saved matches
+    // show as stale and are re-scored on the next match run.
+    if (action === 'recheckJobFacts') {
+      var rcEng = require('./engagement');
+      var rcQ = {};
+      if (body.after) { try { rcQ._id = { $gt: new (require('mongodb').ObjectId)(String(body.after)) }; } catch (e) {} }
+      var rcJobs = await col.find(rcQ).sort({ _id: 1 }).limit(300).project({ title: 1, description: 1, tools: 1, offshoreOk: 1, workMode: 1, engagementModel: 1, engagementEvidence: 1, engagementDetail: 1, detectedCountry: 1, location: 1 }).toArray();
+      var rcOps = [], rcOff = 0, rcTools = 0, rcSamples = [];
+      rcJobs.forEach(function (j) {
+        var setR = {};
+        try { var ro = rcEng.reverifyOffshoreJob(j); if (ro) { Object.assign(setR, ro); rcOff++; } } catch (e) {}
+        if (j.tools && j.tools !== 'See details') {
+          var rcText = String(j.title || '') + ' \n ' + String(j.description || '').replace(/<[^>]+>/g, ' ');
+          var rcList = String(j.tools).split(/,\s*/).filter(Boolean), rcDropped = [];
+          var rcKeep = rcList.filter(function (t) {
+            if (t.length > 5 || !/^[A-Za-z]+$/.test(t)) return true;
+            var anyRx = new RegExp(t, 'i'), aloneRx = new RegExp('(^|[^A-Za-z])' + t + 's?([^A-Za-z]|$)', 'i');
+            if (anyRx.test(rcText) && !aloneRx.test(rcText)) { rcDropped.push(t); return false; }   // present only inside other words
+            return true;
+          });
+          if (rcDropped.length) { setR.tools = rcKeep.join(', ') || 'See details'; rcTools++; if (rcSamples.length < 5) rcSamples.push((j.title || '').slice(0, 50) + ': removed ' + rcDropped.join(', ')); }
+        }
+        if (Object.keys(setR).length) rcOps.push({ updateOne: { filter: { _id: j._id }, update: { $set: setR } } });
+      });
+      if (rcOps.length && !body.dryRun) await col.bulkWrite(rcOps, { ordered: false });
+      var rcLast = rcJobs.length ? String(rcJobs[rcJobs.length - 1]._id) : null;
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ scanned: rcJobs.length, offshoreChanged: rcOff, toolsCleaned: rcTools, samples: rcSamples, after: rcLast, done: rcJobs.length < 300, dryRun: !!body.dryRun }) };
+    }
+
     if (action === 'classifyEngagementBackfill') {
       var bfQ = body.force ? {} : { engagementModel: { $exists: false } };
       var bfJobs = await col.find(bfQ).sort({ _id: 1 }).skip(body.force ? (parseInt(body.skip) || 0) : 0).project({ title: 1, description: 1, jobType: 1, salary: 1, eligibility: 1, contractDuration: 1, source: 1, companyType: 1, detectedCountry: 1, location: 1 }).limit(400).toArray();
@@ -2053,9 +2086,24 @@ exports.handler = async (event) => {
       // #454: canonical casing for stored values — without this, matches are stored
       // exactly as the JD wrote them ('zero trust' stays lowercase forever).
       var STORE_CASE = { 'zero trust': 'Zero Trust', 'mitre att&ck': 'MITRE ATT&CK', 'cyber kill chain': 'Cyber Kill Chain', 'soc2': 'SOC 2', 'nist csf': 'NIST CSF', 'nist rmf': 'NIST RMF', 'pci dss': 'PCI-DSS', 'owasp top 10': 'OWASP Top 10' };
+      // #695: a short all-letter token (GRE, Scala, Rust, Perl, IAM, PAM ...) counts only when it stands alone, so
+      // "escalation" is not Scala, "progress" is not GRE and "Zero Trust" is not Rust. A plural "s" is allowed (VPNs).
+      function tokenMatches(text, re) {
+        var out = [], m, rx = new RegExp(re.source, re.flags.indexOf('g') < 0 ? re.flags + 'g' : re.flags);
+        while ((m = rx.exec(text))) {
+          var v = m[0]; if (!v) { rx.lastIndex++; continue; }
+          if (v.length <= 5 && /^[A-Za-z]+$/.test(v)) {
+            var b = text.charAt(m.index - 1), a = text.charAt(m.index + v.length), a2 = text.charAt(m.index + v.length + 1);
+            if (/[A-Za-z]/.test(b)) continue;
+            if (/[A-Za-z]/.test(a) && !(/s/i.test(a) && !/[A-Za-z]/.test(a2))) continue;
+          }
+          out.push(v);
+        }
+        return out;
+      }
       function uniqueMatch(text, re) {
         if (!text) return [];
-        var m = text.match(re) || [], seen = {};
+        var m = tokenMatches(text, re), seen = {};
         return m.filter(function(v) { var k = v.toLowerCase().trim(); if (seen[k]) return false; seen[k] = true; return true; })
           .map(function(v) { return STORE_CASE[v.toLowerCase().trim()] || v; }).slice(0, 12);
       }
