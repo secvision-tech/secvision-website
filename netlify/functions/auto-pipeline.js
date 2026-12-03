@@ -208,7 +208,7 @@ async function stepClassify(db, run, cfg, deadline) {
 async function stepSelect(db, run, cfg) {
   var col = db.collection('jobs');
   if (!(run.startedAt instanceof Date)) run.startedAt = new Date(run.startedAt);
-  var jobs = await col.find({ autoRunId: run._id }).project({ jobType: 1, contractDuration: 1, workMode: 1, remote: 1, offshoreOk: 1, engagementAI: 1, engagementModel: 1, detectedCountry: 1, title: 1, company: 1 }).toArray();
+  var jobs = await col.find({ autoRunId: run._id }).project({ jobType: 1, contractDuration: 1, workMode: 1, remote: 1, offshoreOk: 1, engagementAI: 1, engagementModel: 1, vendorClosed: 1, detectedCountry: 1, title: 1, company: 1 }).toArray();
   var modes = (cfg.workModes && cfg.workModes.length) ? cfg.workModes : ['remote'];
   var s = run.select, ops = [];
   jobs.forEach(function (j) {
@@ -218,6 +218,7 @@ async function stepSelect(db, run, cfg) {
     var reason = '';
     if (!isContract) reason = 'not a contract role';
     else if (!j.engagementAI) reason = 'not classified (AI failed)';
+    else if (j.vendorClosed) reason = 'W-2 only / closed to third-party firms';   // #696
     else if (modes.indexOf(wm) < 0) reason = 'work mode ' + (wm || 'unknown') + ' — outside automation scope';
     else if (String(j.offshoreOk || '').toLowerCase() === 'no') reason = 'offshore not possible (residency / clearance / US-only)';
     else if (s.queued >= cfg.caps.eligible) reason = 'eligible cap reached for today';

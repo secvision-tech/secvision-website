@@ -1013,8 +1013,9 @@ function engChip(j){
   var m=j.engagementModel;if(!m||m==='Unknown')return '';
   var C={'C2C':['#DCFCE7','#166534','C2C'],'C2C-likely':['#ECFDF5','#047857','C2C?'],'W2-contract':['#FEF3C7','#92400E','W2'],'Direct-hire':['#F3F4F6','#4B5563','Direct'],'Expert-gig':['#EDE9FE','#5B21B6','Gig']}[m]||['#F3F4F6','#4B5563',m];
   var off=j.offshoreOk==='yes'?' 🌏':(j.offshoreOk==='no'?' 🚫':'');
+  if(j.vendorClosed)off+=' ⛔';   // #696: W-2 only / closed to third-party firms
   var wm=j.workMode&&j.workMode!=='unknown'?' · '+j.workMode:'';   // #636
-  return ' <span title="'+esc(m+wm+(j.engagementAI?' (AI)':' (rules)')+(j.engagementEvidence?' — '+j.engagementEvidence:'')+(j.offshoreOk&&j.offshoreOk!=='unknown'?' · offshore '+j.offshoreOk:''))+'" style="font-size:.5rem;background:'+C[0]+';color:'+C[1]+';padding:.05rem .3rem;border-radius:3px;font-weight:700;white-space:nowrap">'+C[2]+off+'</span>';
+  return ' <span title="'+esc(m+wm+(j.engagementAI?' (AI)':' (rules)')+(j.engagementEvidence?' — '+j.engagementEvidence:'')+(j.offshoreOk&&j.offshoreOk!=='unknown'?' · offshore '+j.offshoreOk:'')+(j.vendorClosed?' · ⛔ closed to third-party firms (W-2 only / no C2C): not workable through SecVision or a partner':''))+'" style="font-size:.5rem;background:'+C[0]+';color:'+C[1]+';padding:.05rem .3rem;border-radius:3px;font-weight:700;white-space:nowrap">'+C[2]+off+'</span>';
 }
 function statusBadge(status){
   var cls={'new':'status-new','reviewed':'status-reviewed','contacted':'status-contacted','archived':'status-archived'};
@@ -2226,7 +2227,7 @@ async function saveJobPdf(i){
       styles:{fontSize:10,cellPadding:5,valign:'top',textColor:[30,41,59],lineColor:[226,232,240]},columnStyles:{0:{cellWidth:140,fontStyle:'bold',fillColor:[248,250,252]},1:{cellWidth:W-2*M-140}},margin:{left:M,right:M}});
     y=doc.lastAutoTable.finalY+10;
   };
-  var eng=(j.engagementModel&&j.engagementModel!=='Unknown')?j.engagementModel+(j.workMode&&j.workMode!=='unknown'?' · '+j.workMode:'')+(j.offshoreOk==='yes'?' · offshore OK':(j.offshoreOk==='no'?' · not offshoreable':'')):'—';
+  var eng=(j.engagementModel&&j.engagementModel!=='Unknown')?j.engagementModel+(j.workMode&&j.workMode!=='unknown'?' · '+j.workMode:'')+(j.offshoreOk==='yes'?' · offshore OK':(j.offshoreOk==='no'?' · not offshoreable':''))+(j.vendorClosed?' · closed to third-party firms':''):'—';
   kv('Job details',[
     ['Job ID',String(j._id||j.jobId||'')],['Source ID',j._id&&j.jobId&&String(j.jobId)!==String(j._id)?String(j.jobId):'—'],['Posted',j.dateRaw||j.datePosted?fmtDate(j.dateRaw||j.datePosted):'—'],['Source',val(j.source)],
     ['Company',val(j.company)],['Company type',val(j.companyType)],['Location',val(j.location)],['Company Country',val(j.detectedCountry)],
@@ -4119,15 +4120,15 @@ async function saveMatchThreshold(){
 // #694/#695: one-off maintenance - re-check saved jobs against the corrected nearshore and tool-name rules (no AI)
 async function recheckJobFacts(){
   var st=document.getElementById('rcStatus'),btn=document.getElementById('rcBtn');
-  if(!confirm('Re-check all saved jobs?\n\n- "Offshore OK" that was based only on the word "nearshore" becomes "unknown".\n- Tool names picked up from inside other words are removed.\n\nNo AI cost. Saved matches for changed jobs will show as stale and be re-scored on the next match run.'))return;
-  btn.disabled=true;var after=null,scanned=0,off=0,tools=0,samples=[];
+  if(!confirm('Re-check all saved jobs?\n\n- Postings limited to one country ("remote within the U.S.") are marked not offshoreable.\n- Postings that are W-2 only or closed to third-party firms are marked closed.\n- "Offshore OK" that was based only on the word "nearshore" becomes "unknown".\n- Tool names picked up from inside other words are removed.\n\nNo AI cost. Saved matches for changed jobs will show as stale and be re-scored on the next match run.'))return;
+  btn.disabled=true;var after=null,scanned=0,off=0,usOnly=0,closed=0,tools=0,samples=[];
   try{
     for(var guard=0;guard<200;guard++){
       st.textContent='Checking… '+scanned+' jobs so far';
       var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'recheckJobFacts',after:after})});var d=await r.json();
       if(d.error){st.textContent='⚠️ '+d.error;break}
-      scanned+=d.scanned||0;off+=d.offshoreChanged||0;tools+=d.toolsCleaned||0;samples=samples.concat(d.samples||[]).slice(0,5);after=d.after;
-      if(d.done||!d.after){st.textContent='✅ '+scanned+' jobs checked · offshore verdict corrected on '+off+' · tools cleaned on '+tools;if(samples.length)st.title=samples.join('\n');break}
+      scanned+=d.scanned||0;off+=d.offshoreChanged||0;usOnly+=d.usOnlyMarked||0;closed+=d.closedMarked||0;tools+=d.toolsCleaned||0;samples=samples.concat(d.samples||[]).slice(0,5);after=d.after;
+      if(d.done||!d.after){st.textContent='✅ '+scanned+' jobs checked · country-limited: '+usOnly+' · closed to third parties: '+closed+' · nearshore corrected: '+off+' · tools cleaned: '+tools;if(samples.length)st.title=samples.join('\n');break}
     }
   }catch(e){st.textContent='⚠️ '+e.message}
   btn.disabled=false;
@@ -6910,6 +6911,8 @@ function mjSetFetchCountry(j){var sel=document.getElementById('fetchCountry');if
   sel.innerHTML='<option value="">From: '+esc(jc||'job\'s country')+(jc?' (job\'s country)':'')+'</option>'+list.map(function(c){return '<option value="'+esc(c)+'">From: '+esc(c)+' only</option>'}).join('');sel.value=''}
 async function openMatchProfiles(idx){
   var j=allJobs[idx];if(!j)return;
+  // #696: W-2 only / no third-party firms - nobody can be supplied to this client through SecVision or a partner
+  if(j.vendorClosed&&!confirm('This posting is closed to third-party firms (W-2 only / no C2C).\n\nNo consultant can be supplied to this client through SecVision or a partner, so matching it will use scoring credits without a usable result.\n\nMatch profiles anyway?'))return;
   matchState={jobId:j._id||j.jobId||'',jobTitle:j.title||j.titleClean||'',company:j.company||'',page:0,polling:false,evalCap:50,_autoTopUps:0};
   document.getElementById('matchPopup').style.display='flex';
   mjSetFetchCountry(j);   // #687
@@ -7998,7 +8001,7 @@ function downloadFile(content,name,type){
       <span id="mtStatus" style="font-size:.6rem;color:var(--g5)"></span>
     </div>
     <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem">
-      <button id="rcBtn" onclick="recheckJobFacts()" title="Re-checks saved jobs with the corrected rules, without any AI cost: 'offshore OK' that was based only on 'nearshore' becomes 'unknown', and tool names picked up from inside other words (Scala from 'escalation') are removed." style="padding:.3rem .7rem;border:1px solid var(--g2);background:#fff;border-radius:4px;font-size:.62rem;cursor:pointer;font-family:'DM Sans',sans-serif">🔁 Re-check saved jobs (offshore verdict, tools)</button>
+      <button id="rcBtn" onclick="recheckJobFacts()" title="Re-checks saved jobs with the corrected rules, without any AI cost: country-limited postings ('remote within the U.S.') are marked not offshoreable; W-2 only / no-third-party postings are marked closed; 'offshore OK' based only on 'nearshore' becomes 'unknown'; tool names picked up from inside other words are removed." style="padding:.3rem .7rem;border:1px solid var(--g2);background:#fff;border-radius:4px;font-size:.62rem;cursor:pointer;font-family:'DM Sans',sans-serif">🔁 Re-check saved jobs (offshore, W-2 only, tools)</button>
       <span id="rcStatus" style="font-size:.6rem;color:var(--g5)"></span>
     </div>
     <div style="display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem">

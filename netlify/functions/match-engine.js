@@ -1822,6 +1822,8 @@ exports.handler = async function (event) {
       // (clearance, visa-independent, state/federal). Saves scoring credits and keeps the list honest.
       var consOffshore = /india/i.test(String(consultant.country || '') + ' ' + String(consultant.location || '') + ' ' + String(consultant.locationEn || ''));
       if (consOffshore && !body.includeUsOnly) jobQuery.$and.push({ offshoreOk: { $ne: 'no' } });
+      // #696: a posting closed to third-party firms (W-2 only, no C2C) cannot be supplied by us for ANY consultant
+      if (!body.includeUsOnly) jobQuery.$and.push({ vendorClosed: { $ne: true } });
       var candidateJobs = await jobsCol.find(jobQuery)
         .project({ title: 1, titleClean: 1, company: 1, location: 1, detectedCountry: 1, salary: 1,
           datePosted: 1, dateScanned: 1, skills: 1, certifications: 1, compliance: 1, tools: 1,
@@ -1849,7 +1851,7 @@ exports.handler = async function (event) {
             $and: [
               { $or: [{ _id: { $in: oids } }, { jobId: { $in: missingKeys } }] },
               { $or: [{ datePosted: { $gte: since } }, { dateScanned: { $gte: since } }] }
-            ].concat(consOffshore && !body.includeUsOnly ? [{ offshoreOk: { $ne: 'no' } }] : [])   // #628
+            ].concat(consOffshore && !body.includeUsOnly ? [{ offshoreOk: { $ne: 'no' } }] : []).concat(!body.includeUsOnly ? [{ vendorClosed: { $ne: true } }] : [])   // #628 / #696
           }).project({ title: 1, titleClean: 1, company: 1, location: 1, detectedCountry: 1, salary: 1,
             datePosted: 1, dateScanned: 1, skills: 1, certifications: 1, compliance: 1, tools: 1,
             experience: 1, experienceLevel: 1, jobType: 1, remote: 1, contractDuration: 1, applyLink: 1,
@@ -1921,7 +1923,18 @@ exports.handler = async function (event) {
       var removedSet = {};
       (consultant.matchedJobsRemoved || []).forEach(function (id) { removedSet[id] = 1; });
       var existing = {};
-      (consultant.matchedJobs || []).forEach(function (mj) { existing[mj.jobId] = mj; });
+      // #696/#697: a saved match is dropped once its job is known to be unworkable for this consultant
+      // (closed to third parties; or country-limited while the consultant is offshore)
+      var blockedSaved = {};
+      if (!body.includeUsOnly && (consultant.matchedJobs || []).length) {
+        try {
+          var bOID = require('mongodb').ObjectId, bIds = [];
+          consultant.matchedJobs.forEach(function (mj) { try { bIds.push(new bOID(String(mj.jobId))); } catch (e) {} });
+          var bOr = [{ vendorClosed: true }]; if (consOffshore) bOr.push({ offshoreOk: 'no' });
+          (await jobsCol.find({ _id: { $in: bIds }, $or: bOr }).project({ _id: 1 }).toArray()).forEach(function (bj) { blockedSaved[String(bj._id)] = 1; });
+        } catch (e) { /* pruning is best-effort */ }
+      }
+      (consultant.matchedJobs || []).forEach(function (mj) { if (!blockedSaved[mj.jobId]) existing[mj.jobId] = mj; });
       all.forEach(function (m) {
         var jid = String(m.job._id);
         if (removedSet[jid]) return;                 // user deleted this — don't resurrect it
@@ -2015,6 +2028,21 @@ exports.handler = async function (event) {
       if (!lcCons) lcCons = await lcCol.findOne({ sourceId: lcId });
       if (!lcCons) return { statusCode: 404, headers: hdrs, body: JSON.stringify({ error: 'Consultant not found' }) };
       var saved = (lcCons.matchedJobs || []);
+      // #696/#697: hide pairs whose job is unworkable for this consultant - closed to third-party firms for anyone,
+      // country-limited when the consultant is offshore. Looked up live so a re-checked job takes effect at once.
+      var lcBlocked = {};
+      try {
+        var lcOffshore = /india/i.test(String(lcCons.country || '') + ' ' + String(lcCons.location || '') + ' ' + String(lcCons.locationEn || ''));
+        var lcAllKeys = saved.map(function (m) { return String(m.jobId || ''); }).concat(Object.keys(lcCons.matchCache || {}), Object.keys(lcCons.jobMatchCache || {})).filter(Boolean);
+        if (lcAllKeys.length) {
+          var BOID = require('mongodb').ObjectId, lcAllOids = [];
+          lcAllKeys.forEach(function (k) { try { lcAllOids.push(new BOID(k)); } catch (e) {} });
+          var lcBOr = [{ vendorClosed: true }]; if (lcOffshore) lcBOr.push({ offshoreOk: 'no' });
+          (await db.collection('jobs').find({ $and: [{ $or: [{ _id: { $in: lcAllOids } }, { jobId: { $in: lcAllKeys } }] }, { $or: lcBOr }] }).project({ _id: 1, jobId: 1 }).toArray())
+            .forEach(function (bj) { lcBlocked[String(bj._id)] = 1; if (bj.jobId) lcBlocked[String(bj.jobId)] = 1; });
+        }
+      } catch (e) { /* best-effort */ }
+      saved = saved.filter(function (m) { return !lcBlocked[String(m.jobId || '')]; });
       // #491e: surface job-side scores too — matchCached writes matchCache[jobId] on this
       // consultant but never touches the saved matchedJobs list, so pairs visible in a job's
       // Matched Candidates were invisible here. Merge cache entries (both cache fields, both
@@ -2031,6 +2059,7 @@ exports.handler = async function (event) {
           if (!e) return false;
           if (!(e.overall >= MATCH_THRESHOLD)) { lcDbg.skippedLow++; return false; }   // #671: single source of truth for the threshold
           if (lcRemoved[k]) { lcDbg.skippedRemoved++; return false; }
+          if (lcBlocked[k]) return false;   // #696/#697
           if (lcHave[k]) { lcDbg.skippedHave++; return false; }
           return true;
         });

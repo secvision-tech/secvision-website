@@ -1912,11 +1912,17 @@ exports.handler = async (event) => {
       var rcEng = require('./engagement');
       var rcQ = {};
       if (body.after) { try { rcQ._id = { $gt: new (require('mongodb').ObjectId)(String(body.after)) }; } catch (e) {} }
-      var rcJobs = await col.find(rcQ).sort({ _id: 1 }).limit(300).project({ title: 1, description: 1, tools: 1, offshoreOk: 1, workMode: 1, engagementModel: 1, engagementEvidence: 1, engagementDetail: 1, detectedCountry: 1, location: 1 }).toArray();
-      var rcOps = [], rcOff = 0, rcTools = 0, rcSamples = [];
+      var rcJobs = await col.find(rcQ).sort({ _id: 1 }).limit(300).project({ title: 1, description: 1, tools: 1, offshoreOk: 1, workMode: 1, engagementModel: 1, engagementEvidence: 1, engagementDetail: 1, detectedCountry: 1, location: 1, vendorClosed: 1 }).toArray();
+      var rcOps = [], rcOff = 0, rcUsOnly = 0, rcClosed = 0, rcTools = 0, rcSamples = [];
       rcJobs.forEach(function (j) {
         var setR = {};
-        try { var ro = rcEng.reverifyOffshoreJob(j); if (ro) { Object.assign(setR, ro); rcOff++; } } catch (e) {}
+        try {   // #694 nearshore, #697 country-limited postings, #696 closed to third-party firms
+          var rr = rcEng.recheckSavedJob(j);
+          if (rr.set) Object.assign(setR, rr.set);
+          if (rr.tags.indexOf('nearshore') >= 0) rcOff++;
+          if (rr.tags.indexOf('usOnly') >= 0) rcUsOnly++;
+          if (rr.tags.indexOf('closed') >= 0) rcClosed++;
+        } catch (e) {}
         if (j.tools && j.tools !== 'See details') {
           var rcText = String(j.title || '') + ' \n ' + String(j.description || '').replace(/<[^>]+>/g, ' ');
           var rcList = String(j.tools).split(/,\s*/).filter(Boolean), rcDropped = [];
@@ -1932,7 +1938,7 @@ exports.handler = async (event) => {
       });
       if (rcOps.length && !body.dryRun) await col.bulkWrite(rcOps, { ordered: false });
       var rcLast = rcJobs.length ? String(rcJobs[rcJobs.length - 1]._id) : null;
-      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ scanned: rcJobs.length, offshoreChanged: rcOff, toolsCleaned: rcTools, samples: rcSamples, after: rcLast, done: rcJobs.length < 300, dryRun: !!body.dryRun }) };
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ scanned: rcJobs.length, offshoreChanged: rcOff, usOnlyMarked: rcUsOnly, closedMarked: rcClosed, toolsCleaned: rcTools, samples: rcSamples, after: rcLast, done: rcJobs.length < 300, dryRun: !!body.dryRun }) };
     }
 
     if (action === 'classifyEngagementBackfill') {

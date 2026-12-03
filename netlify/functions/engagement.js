@@ -21,7 +21,10 @@ var RX = {
   presence: /\b(must\s+be\s+(a\s+)?local|local\s+(candidates?|resources?|consultants?)\s+only|locals?\s+only|candidates?\s+must\s+be\s+local|hybrid|\d+\s*(-|to)?\s*\d*\s*days?\s+(a|per)\s+(week|month)\s+(on-?site|in\s+(the\s+)?office)|on-?site\s+(\d+|one|two|three|four)\s+days?|(fully|100%)\s+on-?site|on-?site\s+only|in[\s-]office\s+(role|position|required))\b/i,
   // #635: company boilerplate that mentions offshore as a SERVICE LINE, not as a term of this job — stripped before offshoreYes runs
   offshoreBoilerplate: /\b(provider|providers|leader|leaders|specialist|specialists|company|firm)\s+(of|in)\s+[^.\n]{0,80}\b(offshore|nearshore|near\s*shore)\b[^.\n]*|\b(offshore|off-shore)(\s*,\s*|\s+and\s+|\s*\/\s*|\s+or\s+)(onshore|on-shore|nearshore|near\s*shore)\b[^.\n]*|\b(onshore|nearshore|near\s*shore)(\s*,\s*|\s+and\s+|\s*\/\s*|\s+or\s+)(offshore|off-shore)\b[^.\n]*|\b(offshore|nearshore)\s+(outsourcing|services|delivery|development\s+cent(er|re)s?|teams?|model|capabilit(y|ies))\b/gi,
-  offshoreNo: /\b(visa[\s-]*independent|(usc|us\s+citizens?|green\s+card|gc)\s*(\/|or|and)?\s*(gc|green\s+card|usc|us\s+citizens?)?\s+only|no\s+(visa\s+)?sponsorship|(cannot|can't|unable\s+to|will\s+not|won't|do\s+not|does\s+not)\s+(provide\s+|offer\s+)?sponsor(ship)?|must\s+(be\s+)?(located|reside|residing|based)\s+in\s+(the\s+)?(us|u\.s\.|usa|united\s+states)|us[\s-]*based\s+only|remote\s*[\-–:(]\s*(us|usa|u\.s\.)\s*(only)?|anywhere\s+in\s+the\s+(us|usa|united\s+states)|no\s+offshore|onshore\s+only|work\s+authori[sz]ation\s+(in\s+the\s+)?(us|usa)\s+(required|is\s+required)|must\s+be\s+authori[sz]ed\s+to\s+work\s+in\s+the\s+(us|united\s+states)|(us|u\.s\.)\s+citizens?\s+(only|or\s+green\s+card))\b/i
+  offshoreNo: /\b(visa[\s-]*independent|(usc|us\s+citizens?|green\s+card|gc)\s*(\/|or|and)?\s*(gc|green\s+card|usc|us\s+citizens?)?\s+only|no\s+(visa\s+)?sponsorship|(cannot|can't|unable\s+to|will\s+not|won't|do\s+not|does\s+not)\s+(provide\s+|offer\s+)?sponsor(ship)?|must\s+(be\s+)?(located|reside|residing|based)\s+in\s+(the\s+)?(us|u\.s\.|usa|united\s+states)|us[\s-]*based\s+only|remote\s*[\-–:(]\s*(us|usa|u\.s\.)\s*(only)?|anywhere\s+in\s+the\s+(us|usa|united\s+states)|no\s+offshore|onshore\s+only|work\s+authori[sz]ation\s+(in\s+the\s+)?(us|usa)\s+(required|is\s+required)|must\s+be\s+authori[sz]ed\s+to\s+work\s+in\s+the\s+(us|united\s+states)|(us|u\.s\.)\s+citizens?\s+(only|or\s+green\s+card))\b/i,
+  // #697: the posting limits where the person may be ("fully remote within the U.S.", "must be located in the UK", a
+  // "Located in the U.S." requirement bullet). Written to accept U.S. with dots, which the older patterns missed.
+  withinCountry: /(?:(?:fully|100%|completely)\s+)?remote\s+(?:with)?in\s+(?:the\s+)?(?:u\.s\.a?\.?|usa?\b|united\s+states|u\.k\.?|uk\b|united\s+kingdom|canada|australia|germany|ireland|netherlands|europe(?:an\s+union)?|eu\b)|(?:must|should|needs?\s+to|required\s+to|candidates?)\s+(?:must\s+)?(?:be\s+)?(?:located|based|resid\w*|living|live)\s+(?:with)?in\s+(?:the\s+)?(?:u\.s\.a?\.?|usa?\b|united\s+states|u\.k\.?|uk\b|united\s+kingdom|canada|australia|germany|ireland|netherlands|europe(?:an\s+union)?|eu\b)|(?:^|[.;:\n•·*]\s*|-\s+)located\s+(?:with)?in\s+(?:the\s+)?(?:u\.s\.a?\.?|usa?\b|united\s+states|u\.k\.?|uk\b|united\s+kingdom|canada|australia|germany|ireland|netherlands|europe(?:an\s+union)?|eu\b)/i
 };
 function snippet(text, rx) { var m = text.match(rx); return m ? m[0].replace(/\s+/g, ' ').slice(0, 60) : ''; }
 function classifyEngagement(job) {
@@ -42,7 +45,7 @@ function classifyEngagement(job) {
   var inIndia = /india/i.test(job.detectedCountry || '') || /india/i.test(job.location || '');
   if (!inIndia && (s = snippet(text, RX.clearance))) { offshoreOk = 'no'; oe = 'clearance/govt: "' + s + '"'; }
   else if (!inIndia && (s = snippet(text, RX.presence))) { offshoreOk = 'no'; oe = 'presence required: "' + s + '"'; }
-  else if ((s = snippet(text, RX.offshoreNo))) { offshoreOk = 'no'; oe = '"' + s + '"'; }
+  else if ((s = snippet(text, RX.offshoreNo)) || (!inIndia && (s = snippet(text.replace(RX.offshoreBoilerplate, ' '), RX.withinCountry)))) { offshoreOk = 'no'; oe = '"' + s + '"'; }
   else if ((s = snippet(text.replace(RX.offshoreBoilerplate, ' '), RX.offshoreYes))) { offshoreOk = 'yes'; oe = '"' + s + '"'; }
   else if (/india/i.test(job.detectedCountry || '') || /india/i.test(job.location || '')) { offshoreOk = 'yes'; oe = 'India-located posting'; }
   return { model: model, offshoreOk: offshoreOk, evidence: evidence + (oe ? (evidence ? ' · ' : '') + 'offshore ' + offshoreOk + ': ' + oe : '') };
@@ -87,14 +90,15 @@ var AI_PROMPT = [
   '  "technologies": ["<up to 12 specific products, platforms, standards or services the posting names, e.g. Amazon Security Lake, OCSF, Splunk ES, Microsoft Sentinel, CrowdStrike, Zscaler ZPA, Terraform, CyberArk; include programming/scripting languages the posting names such as Python, Java, .NET, JavaScript, C++, Bash, PowerShell — most specific first; no generic words like security, cloud, tools>"],',
   '  "domain": "soc-operations" | "detection-engineering" | "siem-engineering" | "cloud-security" | "cloud-architecture" | "iam-pam" | "appsec-devsecops" | "grc-compliance" | "network-security" | "vulnerability-mgmt" | "threat-intel-hunting" | "incident-response" | "ot-ics" | "data-security" | "security-architecture" | "other",',
   '  "confidence": <0.0-1.0>,',
-  '  "evidence": ["<verbatim quote>", "<verbatim quote>", "<verbatim quote>"]',
+  '  "evidence": ["<verbatim quote>", "<verbatim quote>", "<up to 5 verbatim quotes>"]',
   '}',
   'Rules:',
   '- Only the REQUIREMENTS of this job count. Ignore "About the company" boilerplate: a firm that "provides offshore/nearshore outsourcing" says nothing about whether THIS seat can be offshore.',
   '- engagementModel: "C2C" when corp-to-corp / vendors / subcontractors / all visas are explicitly welcome; "W2-contract" ONLY when the text itself says W2 / W-2 only, contract-to-hire, CTH, temp-to-perm, or explicitly refuses subcontracting or C2C; "Direct-hire" for permanent or salaried employment (annual salary band, benefits, 401k, PTO) even if the board tags it "Contract"; "Expert-gig" for AI-training / data-labelling / expert-grading platforms paid per task or hour to individuals; "C2C-likely" for a contract role from a staffing or consulting firm with hourly rate or duration but no explicit vendor language; otherwise "Unknown".',
   '- Never infer engagement terms from the company name or its reputation (e.g. "large staffing firms usually use W2"). If no sentence states the terms, answer "Unknown". "Unknown" is a correct and expected answer.',
   '- workMode: "hybrid" if any days on-site are required; "onsite" ONLY if the text says on-site / in-office / in-person / at the client location is required; "remote" only if the role is fully remote. A city or address alone, with no statement about remote or on-site, is "unknown".',
-  '- locality: "must-be-local" for "candidate must be local" / "locals only"; "state-residents" for residency in a named state; "nationwide-US" for "anywhere in the US" / "open to candidates nationwide" / "remote - US"; "country-only" when the posting restricts to a named country other than the US; else "none".',
+  '- locality: "must-be-local" for "candidate must be local" / "locals only"; "state-residents" for residency in a named state; "nationwide-US" for "anywhere in the US" / "open to candidates nationwide" / "remote - US" / "fully remote within the U.S." / "located in the U.S."; "country-only" when the posting restricts to a named country other than the US; else "none".',
+  '- evidence: up to 5 verbatim quotes. Include the exact sentence behind EVERY restriction you set (locality, workAuth, clearance, offshoreStated, W2 / C2C terms), copied word for word from the posting.',
   '- clearance: any government clearance, Public Trust, CJIS, or "must be able to obtain a clearance" counts. State or federal program work with background checks beyond a routine check -> "other".',
   '- payType: "annual" when a yearly salary figure is given (e.g. $90,000 - $120,000, $85K/yr, per annum); "hourly" for $/hr; "per-task" for per-task/per-item payment.',
   '- offshoreStated: "yes" only if the REQUIREMENT says offshore / India-based / global remote / work from anywhere / any location is acceptable; "nearshore" if it welcomes only nearshore, nearby-country or same-region candidates and does not say offshore (nearshore is NOT offshore); "no" if it says US-based only, must reside in the US, no offshore, onshore only; else "unstated".',
@@ -135,7 +139,7 @@ function parseLoose(src) {
   var ev = src.match(/"evidence"\s*:\s*\[([\s\S]*?)\]\s*\}?\s*$/);
   if (ev) {
     // split on `", "` boundaries rather than every quote, so an inner quote doesn't fragment a sentence
-    c.evidence = ev[1].split(/"\s*,\s*"/).map(function (q) { return q.replace(/^\s*"/, '').replace(/"\s*$/, '').trim(); }).filter(Boolean).slice(0, 3);
+    c.evidence = ev[1].split(/"\s*,\s*"/).map(function (q) { return q.replace(/^\s*"/, '').replace(/"\s*$/, '').trim(); }).filter(Boolean).slice(0, 5);
   }
   if (!c.engagementModel) throw new Error('unrecoverable JSON');
   return c;
@@ -147,13 +151,31 @@ var VERIFY = {
   w2: /\bw[\s-]?2\b|contract[\s-]*to[\s-]*hire|\bc2h\b|\bcth\b|temp[\s-]*to[\s-]*(perm|hire)|(no|not|cannot|can't|without)\s+(\w+\s+){0,3}(c2c|corp|sub[\s-]*contract|third[\s-]*part|vendor|1099)|fixed[\s-]*term|our\s+employee|employee\s+of|inside\s+ir35|payroll/i,
   c2c: /\bc2c\b|corp[\s-]*to[\s-]*corp|corp[\s-]*2[\s-]*corp|vendors?|sub[\s-]*contract|implementation\s+partner|all\s+visas|own\s+(llc|corporation|company)|1099/i,
   auth: /citizen|green\s*card|\bgc\b|\busc\b|sponsor|visa|work\s+authori|eligib\w*\s+to\s+work|right\s+to\s+work|permanent\s+resident|national(s|ity)|clearance|security\s+check|ead\b|opt\b|h-?1b/i,
-  local: /\blocal|resid|commut|relocat|based\s+in|must\s+(live|be\s+located)|within\s+\d+\s*(miles|km|hours?)|nationwide|anywhere\s+in\s+the\s+(us|usa|united\s+states)|remote\s*[-–:(]\s*(us|usa)\b|us[\s-]*based|in\s+the\s+(us|usa|united\s+states)\s+only/i,
+  local: /\blocal|resid|commut|relocat|based\s+in|located\s+(with)?in|(with)?in\s+the\s+(u\.s\.|united\s+states|u\.k\.)|must\s+(live|be\s+located)|within\s+\d+\s*(miles|km|hours?)|nationwide|anywhere\s+in\s+the\s+(us|usa|united\s+states)|remote\s*[-–:(]\s*(us|usa)\b|us[\s-]*based|in\s+the\s+(us|usa|united\s+states)\s+only/i,
   clearance: /clearance|public\s+trust|cjis|polygraph|vetting|bpss|\bsc\b|\bdv\b|secret|ts\/sci|security\s+check|background\s+(investigation|check)|dod|federal|government|baseline|nv1|nv2|reliability\s+status/i,
   // #694: words that actually state offshore / any-location delivery ("nearshore" deliberately absent)
   offshoreTrue: /\b(offshore|off-shore|india|global(ly)?\s+remote|remote\s*[\-–:(]\s*(anywhere|worldwide|global)|work\s+from\s+anywhere|anywhere\s+in\s+the\s+world|any\s+(location|country)|worldwide|location[\s-]*independent|ist\s+(overlap|hours|shift)|overlap\s+with\s+(us|est|pst|edt|pdt)|us\s+hours\s+overlap|all\s+visas)\b/i,
   nearshore: /\bnear[\s-]*shore\b/i,
   onsite: /on-?site|in[\s-]office|in[\s-]person|at\s+the\s+(client|office|site)|office\s+based|site[\s-]based|hybrid|days?\s+(a|per)\s+(week|fortnight|month)|remote\s+flag:\s*(no|hybrid)|workplace\s*type/i
 };
+// #697: does one of the model's evidence quotes (a) really occur in the posting and (b) name a country together with a
+// location word? An invented restriction has no real sentence behind it, so this keeps the anti-hallucination purpose
+// of the check without depending on a fixed list of phrasings.
+var US_TOKEN = /u\.s\.|\busa?\b|united\s+states/i;
+var PLACE_CS = /\bU\.?S\.?A?\b\.?|United States|America\b/;   // case-sensitive on purpose: "us" the pronoun must not count
+var PLACE_I = /\b(u\.k\.|uk|united\s+kingdom|britain|canada|australia|new\s+zealand|germany|france|ireland|netherlands|europe(an\s+union)?|eu|india|singapore)\b/i;
+var PLACE_WORD = /remote|locat|based|within|resid|only|must|eligib|authori[sz]|nationwide|anywhere|candidates?/i;
+function normQ(t) { return String(t || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, ' ').trim(); }
+function quoteBacksPlace(evidence, desc) {
+  var d = normQ(desc);
+  return (Array.isArray(evidence) ? evidence : []).some(function (q) {
+    q = String(q || ''); var nq = normQ(q).replace(/^["']+|["'.]+$/g, '');
+    return nq.length >= 15 && d.indexOf(nq) >= 0 && (PLACE_CS.test(q) || PLACE_I.test(q)) && PLACE_WORD.test(q);
+  });
+}
+// #696: the posting is closed to supply through another firm: "W-2 only", "no C2C", "we do not work with third-party
+// firms". Only meaningful when the engagement itself is W2 or direct hire.
+function isVendorClosed(model, text) { return /^(W2-contract|Direct-hire)$/.test(String(model || '')) && RX.c2cExcluded.test(String(text || '')); }
 // #694: "offshore yes" must rest on words that state offshore or any-location delivery. A posting that only welcomes
 // nearshore candidates becomes "nearshore"; one with neither becomes "unstated". Company boilerplate is ignored.
 function recheckOffshoreStated(stated, text, adjusted) {
@@ -181,6 +203,33 @@ function reverifyOffshoreJob(job) {
   if (ev.indexOf('offshore unsupported') < 0) ev += ' · [verified: offshore unsupported]';
   return { offshoreOk: d.offshoreOk, engagementEvidence: ev, 'engagementDetail.offshoreStated': stated };
 }
+// #696/#697: everything the "Re-check saved jobs" button corrects on one job, from stored text only (no AI call).
+// Returns { set, tags } - set is null when nothing changes.
+function recheckSavedJob(job) {
+  job = job || {};
+  var set = {}, tags = [];
+  var det = job.engagementDetail || {};
+  var text = String(job.title || '') + ' \n ' + String(job.description || '').replace(/<[^>]+>/g, ' ');
+  var body = text.replace(RX.offshoreBoilerplate, ' ');
+  var inIndia = /india/i.test(String(job.detectedCountry || '') + ' ' + String(job.location || ''));
+  // (a) country-limited posting that was left offshore-unknown / yes
+  var wc = !inIndia && job.offshoreOk !== 'no' ? body.match(RX.withinCountry) : null;
+  if (wc && !(job.offshoreOk === 'yes' && /\b(offshore|off-shore|india)\b/i.test(body))) {
+    var snip = wc[0].replace(/\s+/g, ' ').replace(/^[.;:•·*\-\s]+/, '').slice(0, 60);
+    set.offshoreOk = 'no';
+    set['engagementDetail.locality'] = US_TOKEN.test(wc[0]) ? 'nationwide-US' : 'country-only';
+    set.engagementEvidence = String(job.engagementEvidence || '').replace(/ · offshore (yes|unknown)( \([^)]*\))?/i, '') + ' · offshore no (posting limits location: "' + snip + '") · [re-checked]';
+    tags.push('usOnly');
+  } else {
+    // (b) "offshore OK" that rested only on "nearshore"
+    var ro = reverifyOffshoreJob(job);
+    if (ro) { Object.assign(set, ro); tags.push('nearshore'); }
+  }
+  // (c) closed to third-party firms
+  var vc = isVendorClosed(job.engagementModel, text + ' ' + String(job.engagementEvidence || ''));
+  if (vc !== !!job.vendorClosed) { set.vendorClosed = vc; if (vc) tags.push('closed'); }
+  return { set: Object.keys(set).length ? set : null, tags: tags };
+}
 function verifyAgainstEvidence(c, desc) {
   var ev = (Array.isArray(c.evidence) ? c.evidence : []).map(String).join(' \n ');
   var all = ev + ' \n ' + String(desc || '');
@@ -189,7 +238,13 @@ function verifyAgainstEvidence(c, desc) {
   if (c.engagementModel === 'W2-contract' && !inAll(VERIFY.w2)) { c.engagementModel = /staffing|recruit|consult/i.test(desc) || c.payType === 'hourly' ? 'C2C-likely' : 'Unknown'; c._adjusted.push('W2 unsupported'); }
   if (c.engagementModel === 'C2C' && !inAll(VERIFY.c2c)) { c.engagementModel = 'C2C-likely'; c._adjusted.push('C2C unsupported'); }
   if (c.workAuth && c.workAuth !== 'none' && !inAll(VERIFY.auth)) { c.workAuth = 'none'; c._adjusted.push('workAuth unsupported'); }
-  if (c.locality && c.locality !== 'none' && !inAll(VERIFY.local)) { c.locality = 'none'; c._adjusted.push('locality unsupported'); }
+  // #697: a locality restriction also stands when the model's own quote is really in the posting and names a place
+  if (c.locality && c.locality !== 'none' && !inAll(VERIFY.local) && !quoteBacksPlace(c.evidence, desc)) { c.locality = 'none'; c._adjusted.push('locality unsupported'); }
+  // #697: and the reverse - the posting plainly limits the country but the model left locality empty
+  if (!c.locality || c.locality === 'none') {
+    var wc = String(desc || '').replace(RX.offshoreBoilerplate, ' ').match(RX.withinCountry);
+    if (wc) { c.locality = US_TOKEN.test(wc[0]) ? 'nationwide-US' : 'country-only'; c._adjusted.push('locality from posting text'); }
+  }
   if (c.clearance && c.clearance !== 'none' && !inAll(VERIFY.clearance)) { c.clearance = 'none'; c._adjusted.push('clearance unsupported'); }
   if ((c.workMode === 'onsite' || c.workMode === 'hybrid') && !inAll(VERIFY.onsite)) { c.workMode = 'unknown'; c._adjusted.push('workMode unsupported'); }
   c.offshoreStated = recheckOffshoreStated(c.offshoreStated, all, c._adjusted);   // #694
@@ -247,6 +302,7 @@ async function classifyEngagementAI(job, opts) {
     var ev = (Array.isArray(c.evidence) ? c.evidence : []).filter(Boolean).map(function (q) { return '"' + String(q).replace(/\s+/g, ' ').slice(0, 90) + '"'; }).join(' · ');
     var tags = [c.workMode && c.workMode !== 'unknown' ? c.workMode : '', c.locality && c.locality !== 'none' ? c.locality : '', c.clearance && c.clearance !== 'none' ? 'clearance:' + c.clearance : '', c.workAuth && c.workAuth !== 'none' ? c.workAuth : '', c.payType && c.payType !== 'none' ? c.payType : ''].filter(Boolean).join(', ');
     return {
+      vendorClosed: isVendorClosed(c.engagementModel, (Array.isArray(c.evidence) ? c.evidence.join(' ') : '') + ' ' + (job.title || '') + ' ' + desc),   // #696
       model: c.engagementModel, offshoreOk: d.offshoreOk,
       evidence: 'AI: ' + (tags || 'no restrictions found') + (d.why ? ' · offshore ' + d.offshoreOk + ' (' + d.why + ')' : '') + (ev ? ' · ' + ev : '') + (c._adjusted && c._adjusted.length ? ' · [verified: ' + c._adjusted.join(', ') + ']' : ''),
       ai: { workMode: c.workMode || 'unknown', locality: c.locality || 'none', workAuth: c.workAuth || 'none', clearance: c.clearance || 'none', payType: c.payType || 'none', offshoreStated: c.offshoreStated || 'unstated', jdCity: String(c.jdCity || '').slice(0, 60), confidence: typeof c.confidence === 'number' ? c.confidence : null,
@@ -259,7 +315,7 @@ async function classifyEngagementAI(job, opts) {
 }
 // Fields to $set on a job doc from an AI result
 function aiSetFields(r, job) {
-  var set = { engagementModel: r.model, offshoreOk: r.offshoreOk, engagementEvidence: r.evidence, engagementAI: true, workMode: r.ai.workMode, engagementDetail: r.ai, domain: r.ai.domain || 'other' };
+  var set = { engagementModel: r.model, offshoreOk: r.offshoreOk, engagementEvidence: r.evidence, engagementAI: true, workMode: r.ai.workMode, engagementDetail: r.ai, domain: r.ai.domain || 'other', vendorClosed: !!r.vendorClosed };
   // #641: specific technologies from the JD. The keyword extractor often leaves tools as "AWS, Azure" for a JD
   // full of Security Lake / OCSF / Glue — merge the AI list in (AI first, then whatever was there), de-duplicated.
   if (r.ai.technologies && r.ai.technologies.length) {
@@ -307,4 +363,4 @@ function isSecurityRoleStrict(job, excludeCompanies) {
    /\bnist\s*(?:csf|800|rmf)/i, /\bcissp\b/i, /\boscp\b/i, /\bgcih\b/i, /\bconditional\s*access\b/i, /\bzero\s*trust\b/i, /\bdevsecops\b/i].forEach(function (re) { if (re.test(d)) n++; });
   return n >= 4;
 }
-module.exports = { isSecurityRoleStrict: isSecurityRoleStrict, EXCLUDE_COMPANIES_DEFAULT: EXCLUDE_COMPANIES_DEFAULT, isContractPosting: isContractPosting, classifyEngagement: classifyEngagement, classifyEngagementAI: classifyEngagementAI, reverifyOffshoreJob: reverifyOffshoreJob, aiSetFields: aiSetFields, extractJdLocation: extractJdLocation, isBareLocation: isBareLocation };
+module.exports = { isSecurityRoleStrict: isSecurityRoleStrict, EXCLUDE_COMPANIES_DEFAULT: EXCLUDE_COMPANIES_DEFAULT, isContractPosting: isContractPosting, classifyEngagement: classifyEngagement, classifyEngagementAI: classifyEngagementAI, reverifyOffshoreJob: reverifyOffshoreJob, recheckSavedJob: recheckSavedJob, isVendorClosed: isVendorClosed, aiSetFields: aiSetFields, extractJdLocation: extractJdLocation, isBareLocation: isBareLocation };
