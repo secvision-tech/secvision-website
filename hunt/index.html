@@ -7733,11 +7733,22 @@ async function enrichJob(i){
         var added=0,tot=d.totalMatches||0;
         if(d.allMatchRefs&&d.allMatchRefs.length){try{var ad=await post('match-engine',{action:'addCandidates',jobId:jobId,candidates:d.allMatchRefs,addBatch:EJ.matchMax});added=ad.added||0;if(typeof ad.total==='number'){j.candidateCount=ad.total;viewDirty=true}}catch(e){}}
         show(3,tot>=EJ.matchMin?'✅':'⚠️',tot+' match'+(tot===1?'':'es')+' ≥'+matchThr()+'% · '+added+' added to Matched Candidates · '+(d.evaluated||0)+' profiles scored'+(tot<EJ.matchMin?(((d.evaluated||0)>=EJ.matchEval)?' · stopped at the '+EJ.matchEval+'-profile limit':(stop?' · '+esc(stop):' · no more saved profiles to score')):''));
-        if(window._currentJobDoc===j&&typeof loadJobCandidates==='function')loadJobCandidates();
       }else show(3,'⚠️','matching failed: '+esc(stop||'no response'));
     }
   }finally{
     _ejRunning=false;
+    // #698: refresh the job popup so company details, type, contacts and matched candidates show the new data;
+    // the step summary and the scroll position are kept
+    try{
+      var ov=document.getElementById('detailOverlay');
+      if(ov&&ov.classList.contains('open')&&currentViewIdx===i){
+        var keep=lines.filter(Boolean).join('<br>'),bx=document.getElementById('detBox'),sc=bx?bx.scrollTop:0;
+        viewDirty=true;
+        await viewDet(i);
+        var el2=document.getElementById('ejStatus');if(el2&&keep){el2.style.display='';el2.innerHTML=keep}
+        if(bx)bx.scrollTop=sc;
+      }
+    }catch(e){}
     var b2=document.getElementById('ejBtn');if(b2){b2.disabled=false;b2.textContent='⚡ Enrich Job'}
   }
 }
