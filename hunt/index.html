@@ -2007,6 +2007,8 @@ async function _viewDetCore(i){
   // saved candidates below (read-only), just no new fetch/match from here.
   window._currentJobDoc=j;
   if(CAP.canContacts&&!mjFromConsultant)h+='<button onclick="openMatchProfiles('+i+')" class="dm-apply" style="background:#6C3FBF;border:none;cursor:pointer">🎯 Match Profiles</button>';
+  // #698: one click = company details + company type + contacts + matched profiles
+  if(CAP.canEnrichCompany&&!mjFromConsultant)h+='<button id="ejBtn" onclick="enrichJob('+i+')" class="dm-apply" title="One click: fetch company details and company type, discover and save 5-10 contacts (job poster and senior people with email first), and match 5-10 consultants from the saved profile database (at most 300 profiles scored)." style="background:#B45309;border:none;cursor:pointer">⚡ Enrich Job</button>';
   if(CAP.canContacts)h+='<button onclick="contactClient()" class="dm-apply" style="background:#047857;border:none;cursor:pointer">✉️ Contact Client</button>';
   if(CAP.canContacts)h+='<button onclick="partnerPitch()" class="dm-apply" title="#640 — AI-drafted sourcing-partner pitch to this staffing / consulting firm, based on everything we know about them (reqs, countries, offshore mix, recruiters). Cached per company." style="background:#6D28D9;border:none;cursor:pointer">🏢 Partner pitch</button>';
   h+='<button onclick="saveJobPdf('+i+')" class="dm-apply" style="background:#0E7490;border:none;cursor:pointer" title="Save this job profile — details, requirements, description and matched candidates — as a PDF">💾 Save Job</button>';   // #613
@@ -2015,6 +2017,7 @@ async function _viewDetCore(i){
   if(j.applyLink)h+='<a href="'+j.applyLink+'" target="_blank" rel="noopener" style="font-size:.7rem;color:var(--ac);text-decoration:underline">View original posting &rarr;</a>';
   h+='</div>';
   // Matched candidates for this job (persisted) render below the button
+  h+='<div id="ejStatus" style="display:none;margin-top:.6rem;padding:.5rem .7rem;background:#FFFBEB;border-left:3px solid #B45309;border-radius:4px;font-size:.64rem;line-height:1.7"></div>';   // #698
   h+='<div id="jobCandidates" style="margin-top:.8rem"></div>';
   document.getElementById('detBody').innerHTML=h;
   var ov=document.getElementById('detailOverlay');
@@ -7617,6 +7620,127 @@ function prefillContact(name,desig){
   document.getElementById('cfStatus').textContent='Prefilled '+name+'. Add email and save.';
 }
 async function saveDiscovered_unused(){}
+// ---------------------------------------------------------------------------------------------------
+// #698: Enrich Job - one click runs the four steps that were separate until now, reusing the same
+// server actions: (1) company details, (2) company type, (3) contacts, (4) matched profiles.
+// Limits: contacts 5 wanted / 10 saved / 10 email reveals; matches 5 wanted / 10 saved / 300 scored.
+// ---------------------------------------------------------------------------------------------------
+var EJ={contactsMin:5,contactsMax:10,reveals:10,matchMin:5,matchMax:10,matchEval:300};
+var _ejRunning=false;
+function ejSeniority(t){
+  var o=[/\b(?:ciso|cto|cio|coo|ceo|chief|founder|owner|president|partner)\b/i,/\b(?:vp|vice\s*president)\b/i,/\bdirector\b/i,/\bhead\b/i,/\b(?:senior\s*manager|sr\.?\s*manager)\b/i,/\bmanager\b/i,/\b(?:recruit\w*|talent\s*acquisition|sourcer|staffing)\b/i,/\b(?:lead|principal|senior|sr\.?)\b/i];
+  for(var i=0;i<o.length;i++){if(o[i].test(t||''))return i}return o.length;
+}
+function ejKey(n){return String(n||'').toLowerCase().replace(/[^a-z]+/g,' ').trim()}
+async function enrichJob(i){
+  var j=allJobs[i];if(!j||_ejRunning)return;
+  var jobId=j._id||j.jobId||'';
+  if(!confirm('Enrich this job in one go?\n\n1. Company details and company type (Apollo, 1 lookup)\n2. Contacts: save '+EJ.contactsMin+'-'+EJ.contactsMax+', job poster and senior people with email first (up to '+EJ.reveals+' Apollo email credits)\n3. Match profiles from the saved database: '+EJ.matchMin+'-'+EJ.matchMax+' matches, at most '+EJ.matchEval+' profiles scored (AI cost)\n\nSteps already done for this job or company are not repeated.'))return;
+  _ejRunning=true;
+  var btn=document.getElementById('ejBtn');if(btn){btn.disabled=true;btn.textContent='⏳ Enriching…'}
+  var lines=['','','',''],labels=['Company details','Company type','Contacts','Matched profiles'];
+  function show(k,icon,msg){lines[k]=icon+' <strong>'+(k+1)+'. '+labels[k]+':</strong> '+msg;var el=document.getElementById('ejStatus');if(el&&window._currentJobDoc===j){el.style.display='';el.innerHTML=lines.filter(Boolean).join('<br>')}}
+  var post=function(fn,body){return authFetch('/.netlify/functions/'+fn,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json()})};
+  var domain='';if(j.companyUrl&&j.companyUrl.indexOf('google.com/search')===-1){try{domain=new URL(j.companyUrl).hostname.replace(/^www\./,'')}catch(e){}}
+  try{
+    // ---- 1 + 2: company details and type ----
+    show(0,'⏳','looking up '+esc(j.company)+'…');
+    try{
+      var cd=await post('apollo',{action:'enrichCompany',company:j.company,domain:domain});
+      if(cd.error||cd.notFound){
+        show(0,'⚠️',cd.mismatch?'Apollo found a different company ("'+esc(cd.foundCompany||'')+'"), nothing saved':(cd.error?esc(cd.error):'not found in Apollo'));
+        show(1,j.companyType?'✅':'⚠️',j.companyType?'kept as '+esc(j.companyType):'not set - company details unavailable');
+      }else{
+        var size=cd.size?parseInt((''+cd.size).replace(/,/g,''))||0:0;
+        var web=cd.website?(cd.website.indexOf('http')===0?cd.website:'https://'+cd.website):'';
+        var type=deriveCompanyType(cd.industry,cd.linkedin,j.company);
+        await post('job-db',{action:'updateCompanyInfo',company:j.company,exactCompany:true,companySize:size,companyLinkedin:cd.linkedin||'',companyWebsite:web,companyType:type||''});
+        allJobs.forEach(function(jj){if(jj.company&&jj.company.toLowerCase()===String(j.company).toLowerCase()){if(size>0)jj.companySize=size;if(cd.linkedin)jj.companyLinkedin=cd.linkedin;if(web)jj.companyUrl=web;if(type)jj.companyType=type}});
+        if(web&&!domain)domain=web.replace(/^https?:\/\/(www\.)?/,'').replace(/\/.*$/,'');
+        viewDirty=true;
+        show(0,'✅',[size>0?size.toLocaleString()+' employees':'',cd.industry?esc(cd.industry):'',web?'<a href="'+web+'" target="_blank">website</a>':'',cd.linkedin?'<a href="'+cd.linkedin+'" target="_blank">LinkedIn</a>':''].filter(Boolean).join(' · ')||'saved');
+        show(1,(type||j.companyType)?'✅':'⚠️',type?esc(type)+(cd.industry?' (from industry: '+esc(cd.industry)+')':''):(j.companyType?'kept as '+esc(j.companyType)+' (industry gave no clear type)':'could not be derived from the company page - set it by hand'));
+      }
+    }catch(e){show(0,'⚠️','failed: '+esc(e.message));show(1,j.companyType?'✅':'⚠️',j.companyType?'kept as '+esc(j.companyType):'not set')}
+
+    // ---- 3: contacts ----
+    show(2,'⏳','checking saved contacts…');
+    try{
+      var ex=await post('job-db',{action:'getContacts',company:j.company});
+      var saved=ex.contacts||[],hasMail=function(c){return c.email&&c.email!=='N/A'};
+      var savedMail={};saved.forEach(function(c){if(hasMail(c))savedMail[ejKey(c.name)]=1});
+      var mailCount=Object.keys(savedMail).length;
+      if(mailCount>=EJ.contactsMin){show(2,'✅',mailCount+' contacts with email already saved - no credits used')}
+      else{
+        var sp=await post('apollo',{action:'searchPeople',company:j.company,domain:domain});
+        var people=(sp.people||[]).filter(function(p){return p.name});
+        if(sp.domain&&!domain)domain=sp.domain;
+        // job poster first, then by seniority
+        var posterName=String(j.posterFullName||j.contact||'').replace(/\s*\(.*$/,'').trim(),posterUrl=j.posterProfileUrl||(String(j.contact||'').match(/https?:\/\/[^\s)]+/)||[''])[0];
+        if(/^(n\/a|see details|not specified)$/i.test(posterName))posterName='';
+        var pk=ejKey(posterName);
+        people.forEach(function(p){p._rank=ejSeniority(p.designation)});
+        people.sort(function(a,b){return a._rank-b._rank});
+        if(posterName){
+          var pi=-1;people.forEach(function(p,x){if(ejKey(p.name)===pk)pi=x});
+          var poster=pi>=0?people.splice(pi,1)[0]:{name:posterName,designation:'Job poster',id:''};
+          poster.linkedin=poster.linkedin||posterUrl;poster._poster=true;people.unshift(poster);
+        }
+        var found=[],noMail=[],used=0;
+        for(var x=0;x<people.length&&used<EJ.reveals&&(mailCount+found.length)<EJ.contactsMax;x++){
+          var p=people[x];if(savedMail[ejKey(p.name)])continue;
+          used++;show(2,'⏳','email lookup '+used+'/'+EJ.reveals+': '+esc(p.name)+(p._poster?' (job poster)':'')+' - '+found.length+' with email so far');
+          try{
+            var ed=await post('apollo',{action:'matchPerson',name:p.name,company:j.company,personId:p.id||'',domain:domain,linkedinUrl:p._poster?(p.linkedin||''):''});
+            var c={name:(ed.found&&ed.name)||p.name,designation:(ed.found&&ed.designation)||p.designation||'N/A',email:(ed.found&&ed.email)||'N/A',linkedin:(ed.found&&ed.linkedin)||p.linkedin||'',source:p._poster?'Job poster / Apollo.io':'Apollo.io'};
+            (c.email!=='N/A'?found:noMail).push(c);
+            if(ed.error&&/credit/i.test(ed.error))break;
+          }catch(e){noMail.push({name:p.name,designation:p.designation||'N/A',email:'N/A',linkedin:p.linkedin||'',source:'Apollo.io'})}
+        }
+        // save everyone with an email; top up with the most senior without one until the minimum is reached
+        var toSave=found.slice(0,EJ.contactsMax);
+        var need=EJ.contactsMin-mailCount-toSave.length;
+        if(need>0)toSave=toSave.concat(noMail.slice(0,need));
+        if(toSave.length){
+          var sv=await post('job-db',{action:'saveContacts',company:j.company,contacts:toSave});
+          if(sv.message){show(2,'⚠️',esc(sv.message))}
+          else show(2,(mailCount+found.length)>=EJ.contactsMin?'✅':'⚠️','saved '+toSave.length+' ('+found.length+' with email'+(found.some(function(c){return /poster/i.test(c.source)})?', incl. job poster':'')+') · '+used+' Apollo credit'+(used===1?'':'s')+' used'+((mailCount+found.length)<EJ.contactsMin?' · fewer than '+EJ.contactsMin+' emails were available':''));
+          viewDirty=true;
+        }else show(2,'⚠️',people.length?'no new contacts could be saved':esc(sp.warning||sp.error||'no contacts found for this company'));
+      }
+    }catch(e){show(2,'⚠️','failed: '+esc(e.message))}
+
+    // ---- 4: match profiles from the saved database ----
+    if(!jobId){show(3,'⚠️','job is not saved in the database yet')}
+    else if(j.vendorClosed){show(3,'⛔','skipped - posting is closed to third-party firms (W-2 only / no C2C)')}
+    else{
+      show(3,'⏳','scoring saved profiles…');
+      var d=null,lastEval=-1,noProg=0,retries=0,stop='';
+      for(var pass=0;pass<200;pass++){
+        try{
+          var r=await authFetch('/.netlify/functions/match-engine',{method:'POST',body:JSON.stringify({action:'matchCached',jobId:jobId,page:0,evalCap:EJ.matchEval,noScore:false,forceScore:false,preferCountry:''})});
+          var dd=await safeMatchJson(r);
+          if(dd.error){if(/timed out|too long|gateway/i.test(dd.error)&&retries<6){retries++;continue}stop=dd.error;break}
+          d=dd;retries=0;
+        }catch(e){if(retries<6){retries++;continue}stop=e.message;break}
+        var ev=d.evaluated||0,tm=d.totalMatches||0;
+        show(3,'⏳',ev+' of '+(d.cachedCount||0)+' profiles scored · '+tm+' match'+(tm===1?'':'es')+' ≥'+matchThr()+'%');
+        if(tm>=EJ.matchMin||!d.moreToScore||ev>=EJ.matchEval||d.stalled)break;
+        if(ev<=lastEval){if(++noProg>=2){stop='scoring made no progress';break}}else noProg=0;
+        lastEval=ev;
+      }
+      if(d){
+        var added=0,tot=d.totalMatches||0;
+        if(d.allMatchRefs&&d.allMatchRefs.length){try{var ad=await post('match-engine',{action:'addCandidates',jobId:jobId,candidates:d.allMatchRefs,addBatch:EJ.matchMax});added=ad.added||0;if(typeof ad.total==='number'){j.candidateCount=ad.total;viewDirty=true}}catch(e){}}
+        show(3,tot>=EJ.matchMin?'✅':'⚠️',tot+' match'+(tot===1?'':'es')+' ≥'+matchThr()+'% · '+added+' added to Matched Candidates · '+(d.evaluated||0)+' profiles scored'+(tot<EJ.matchMin?(((d.evaluated||0)>=EJ.matchEval)?' · stopped at the '+EJ.matchEval+'-profile limit':(stop?' · '+esc(stop):' · no more saved profiles to score')):''));
+        if(window._currentJobDoc===j&&typeof loadJobCandidates==='function')loadJobCandidates();
+      }else show(3,'⚠️','matching failed: '+esc(stop||'no response'));
+    }
+  }finally{
+    _ejRunning=false;
+    var b2=document.getElementById('ejBtn');if(b2){b2.disabled=false;b2.textContent='⚡ Enrich Job'}
+  }
+}
 var pendingEnrichData=null;
 async function enrichCompanyDetails(){
   var btn=document.getElementById('cfEnrichBtn');
