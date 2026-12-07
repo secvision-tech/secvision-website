@@ -4149,11 +4149,11 @@ async function loadAutomation(){
     document.getElementById('auCountries').value=(c.countries||[]).join(', ');
     document.getElementById('auDate').value=c.datePosted||'today';
     var wm=c.workModes||['remote'];document.getElementById('auWmRemote').checked=wm.indexOf('remote')>=0;document.getElementById('auWmHybrid').checked=wm.indexOf('hybrid')>=0;document.getElementById('auWmOnsite').checked=wm.indexOf('onsite')>=0;
-    var cp=c.caps||{};document.getElementById('auCapHarvest').value=cp.harvest;document.getElementById('auCapEligible').value=cp.eligible;document.getElementById('auCapMatches').value=cp.matches;document.getElementById('auCapContacts').value=cp.contacts;document.getElementById('auCapReveals').value=cp.reveals;document.getElementById('auCapBudget').value=cp.dailyBudgetInr;
-    document.getElementById('auCostAi').value=(c.costInr||{}).aiClassify;
+    var cp=c.caps||{};document.getElementById('auCapHarvest').value=cp.harvest;document.getElementById('auCapEligible').value=cp.eligible;document.getElementById('auCapMatches').value=cp.matches;document.getElementById('auCapContacts').value=cp.contacts;document.getElementById('auCapReveals').value=cp.reveals;document.getElementById('auCapBudget').value=auUsd(cp.dailyBudgetInr);
+    document.getElementById('auCostAi').value=auUsd((c.costInr||{}).aiClassify,4);
     var src=c.sources||['linkedin','jsearch'];document.getElementById('auSrcLi').checked=src.indexOf('linkedin')>=0;document.getElementById('auSrcJs').checked=src.indexOf('jsearch')>=0;   // #681
     document.getElementById('auLiRoles').value=(c.liRoles||[]).join('\n');document.getElementById('auExclude').value=(c.excludeCompanies||[]).join(', ');document.getElementById('auLiConc').value=c.liConcurrency||4;document.getElementById('auLiTimeout').value=c.liTimeoutMin||45;
-    document.getElementById('auCapLi').value=cp.liQueries!=null?cp.liQueries:24;document.getElementById('auCostLi').value=(c.costInr||{}).apifyQuery!=null?(c.costInr||{}).apifyQuery:10;
+    document.getElementById('auCapLi').value=cp.liQueries!=null?cp.liQueries:24;document.getElementById('auCostLi').value=auUsd((c.costInr||{}).apifyQuery!=null?(c.costInr||{}).apifyQuery:10,4);
     ['auEnabled','auHour','auRoles','auCountries','auDate','auWmRemote','auWmHybrid','auWmOnsite','auCapHarvest','auCapEligible','auCapMatches','auCapContacts','auCapReveals','auCapBudget','auCostAi','auSrcLi','auSrcJs','auLiRoles','auLiConc','auLiTimeout','auCapLi','auCostLi','auExclude'].forEach(function(id){document.getElementById(id).disabled=!d.canEdit});
     document.getElementById('auSaveBtn').style.display=d.canEdit?'':'none';document.getElementById('auRunBtn').style.display=d.canRun?'':'none';
     renderAutoRuns(d.runs||[]);
@@ -4164,7 +4164,12 @@ async function loadAutomation(){
 }
 // #678: run log — resizable columns (attachColResizers), sortable headers (sort ignored after a resize drag), toggle-select rows
 var _auRunsData=[],_auSortCol='startedAt',_auSortDir=-1,_auMouseX=0,_auSelected=null;
-var AU_COLS=[['sel','',3,'l'],['date','Date',10,'l'],['by','By',9,'l'],['status','Status',11,'l'],['seen','Seen',6,'r'],['newJobs','New',6,'r'],['done','Classified',8,'r'],['queued','Queued',7,'r'],['skipped','Skipped',7,'r'],['costInr','₹',6,'r'],['notes','Notes',26,'l'],['jobs','',8,'l']];
+// #699: automation costs are shown in USD. Stored values stay in rupees (no data change, old runs stay valid);
+// the screen converts both ways at this rate.
+var AU_USD_INR=95;
+function auUsd(inr,dp){var m=Math.pow(10,dp==null?2:dp);return Math.round((Number(inr)||0)/AU_USD_INR*m)/m}
+function auInr(usd){return Math.round((Number(usd)||0)*AU_USD_INR*100)/100}
+var AU_COLS=[['sel','',3,'l'],['date','Date',10,'l'],['by','By',9,'l'],['status','Status',11,'l'],['seen','Seen',6,'r'],['newJobs','New',6,'r'],['done','Classified',8,'r'],['queued','Queued',7,'r'],['skipped','Skipped',7,'r'],['costInr','Estimated cost',9,'r'],['notes','Notes',23,'l'],['jobs','',8,'l']];
 function auRunVal(r,col){var h=r.harvest||{},c=r.classify||{},s=r.select||{};
   switch(col){case 'startedAt':return r.startedAt?new Date(r.startedAt).getTime():0;case 'date':return r.date||'';case 'by':return String(r.by||'');case 'status':return String(r.status||'');
     case 'seen':return (h.seen||0)+((r.linkedin||{}).seen||0);case 'newJobs':return (h.newJobs||0)+((r.linkedin||{}).newJobs||0);case 'done':return c.done||0;case 'queued':return s.queued||0;case 'skipped':return s.skipped||0;case 'costInr':return r.costInr||0;case 'notes':return auRunNotes(r).join(' ');default:return ''}}
@@ -4203,7 +4208,7 @@ function renderAutoRuns(runs){
     var notes=auRunNotes(r);
     var sc=r.status==='done'?'#047857':(r.status==='running'?'#B45309':'#6B7280');
     var on=_auSelected===r._id;
-    return '<tr data-run="'+esc(r._id)+'" onclick="auRowClick(\''+esc(r._id)+'\',this)" title="Click to select / deselect this run" style="border-top:1px solid var(--g1);cursor:pointer;'+(on?'background:#DBEAFE;box-shadow:inset 3px 0 0 var(--ac);font-weight:600':'')+'"><td class="au-sel" style="padding:.3rem .4rem;text-align:center;color:var(--ac)">'+(on?'☑':'☐')+'</td><td style="padding:.3rem .4rem;overflow:hidden;text-overflow:ellipsis" title="Started '+esc(auRunDate(r))+' '+esc(auRunTime(r))+' ('+esc(getSetting('timeZone')||'UTC')+') · run day (IST): '+esc(r.date||'')+'">'+esc(auRunDate(r))+'</td><td style="padding:.3rem .4rem">'+esc(r.by==='schedule'?'schedule':String(r.by||'').split('@')[0])+'</td><td style="padding:.3rem .4rem;color:'+sc+';font-weight:600">'+esc(r.status||'')+(r.status==='running'?' · '+esc(r.step||''):'')+'</td><td style="padding:.3rem .4rem;text-align:right">'+auRunVal(r,'seen')+'</td><td style="padding:.3rem .4rem;text-align:right">'+auRunVal(r,'newJobs')+'</td><td style="padding:.3rem .4rem;text-align:right">'+(c.done||0)+'</td><td style="padding:.3rem .4rem;text-align:right;font-weight:700;color:#047857">'+(s.queued||0)+'</td><td style="padding:.3rem .4rem;text-align:right">'+(s.skipped||0)+'</td><td style="padding:.3rem .4rem;text-align:right">'+(Math.round((r.costInr||0)*100)/100)+'</td><td style="padding:.3rem .4rem;color:var(--g5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(notes.join(' | '))+'">'+esc(notes.join(' · '))+'</td><td style="padding:.3rem .4rem"><a href="#" onclick="event.stopPropagation();auViewRunJobs(\''+esc(r._id)+'\');return false" style="font-size:.58rem;text-decoration:none;color:var(--ac);font-weight:600">View jobs ›</a></td></tr>';
+    return '<tr data-run="'+esc(r._id)+'" onclick="auRowClick(\''+esc(r._id)+'\',this)" title="Click to select / deselect this run" style="border-top:1px solid var(--g1);cursor:pointer;'+(on?'background:#DBEAFE;box-shadow:inset 3px 0 0 var(--ac);font-weight:600':'')+'"><td class="au-sel" style="padding:.3rem .4rem;text-align:center;color:var(--ac)">'+(on?'☑':'☐')+'</td><td style="padding:.3rem .4rem;overflow:hidden;text-overflow:ellipsis" title="Started '+esc(auRunDate(r))+' '+esc(auRunTime(r))+' ('+esc(getSetting('timeZone')||'UTC')+') · run day (IST): '+esc(r.date||'')+'">'+esc(auRunDate(r))+'</td><td style="padding:.3rem .4rem">'+esc(r.by==='schedule'?'schedule':String(r.by||'').split('@')[0])+'</td><td style="padding:.3rem .4rem;color:'+sc+';font-weight:600">'+esc(r.status||'')+(r.status==='running'?' · '+esc(r.step||''):'')+'</td><td style="padding:.3rem .4rem;text-align:right">'+auRunVal(r,'seen')+'</td><td style="padding:.3rem .4rem;text-align:right">'+auRunVal(r,'newJobs')+'</td><td style="padding:.3rem .4rem;text-align:right">'+(c.done||0)+'</td><td style="padding:.3rem .4rem;text-align:right;font-weight:700;color:#047857">'+(s.queued||0)+'</td><td style="padding:.3rem .4rem;text-align:right">'+(s.skipped||0)+'</td><td style="padding:.3rem .4rem;text-align:right">$'+auUsd(r.costInr).toFixed(2)+'</td><td style="padding:.3rem .4rem;color:var(--g5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(notes.join(' | '))+'">'+esc(notes.join(' · '))+'</td><td style="padding:.3rem .4rem"><a href="#" onclick="event.stopPropagation();auViewRunJobs(\''+esc(r._id)+'\');return false" style="font-size:.58rem;text-decoration:none;color:var(--ac);font-weight:600">View jobs ›</a></td></tr>';
   }).join('');
 }
 async function saveAutomation(){
@@ -4215,8 +4220,8 @@ async function saveAutomation(){
     datePosted:document.getElementById('auDate').value,workModes:wm,
     sources:[].concat(document.getElementById('auSrcLi').checked?['linkedin']:[],document.getElementById('auSrcJs').checked?['jsearch']:[]),   // #681
     liRoles:document.getElementById('auLiRoles').value.split(/\n+/).map(function(x){return x.trim()}).filter(Boolean),excludeCompanies:document.getElementById('auExclude').value.split(/,/).map(function(x){return x.trim()}).filter(Boolean),liConcurrency:document.getElementById('auLiConc').value,liTimeoutMin:document.getElementById('auLiTimeout').value,
-    caps:{harvest:document.getElementById('auCapHarvest').value,eligible:document.getElementById('auCapEligible').value,matches:document.getElementById('auCapMatches').value,contacts:document.getElementById('auCapContacts').value,reveals:document.getElementById('auCapReveals').value,dailyBudgetInr:document.getElementById('auCapBudget').value,liQueries:document.getElementById('auCapLi').value},
-    costInr:{aiClassify:document.getElementById('auCostAi').value,apifyQuery:document.getElementById('auCostLi').value}};
+    caps:{harvest:document.getElementById('auCapHarvest').value,eligible:document.getElementById('auCapEligible').value,matches:document.getElementById('auCapMatches').value,contacts:document.getElementById('auCapContacts').value,reveals:document.getElementById('auCapReveals').value,dailyBudgetInr:auInr(document.getElementById('auCapBudget').value),liQueries:document.getElementById('auCapLi').value},
+    costInr:{aiClassify:auInr(document.getElementById('auCostAi').value),apifyQuery:auInr(document.getElementById('auCostLi').value)}};
   st.textContent='Saving…';
   try{var r=await authFetch('/.netlify/functions/auto-pipeline',{method:'POST',body:JSON.stringify({action:'saveConfig',config:cfg})});var d=await r.json();
     if(d.error){st.textContent='⚠️ '+d.error;return}st.textContent='✅ Saved';setTimeout(loadAutomation,800);
@@ -4231,7 +4236,7 @@ async function runAutomationNow(){
     // #678: the UI loop drives the same bounded slices the scheduler would — each call <= ~22 s
     while(run&&run.status==='running'){
       var h=run.harvest||{},c=run.classify||{};
-      var li=run.linkedin||{};st.textContent='Running — '+run.step+(run.step==='linkedin'?' ('+(li.cursor||0)+'/'+((li.units||[]).length||'?')+' LinkedIn queries started, '+((li.active||[]).length)+' running, '+(li.newJobs||0)+' new jobs)':'')+(run.step==='harvest'?' ('+(h.cursor||0)+'/'+(h.units||'?')+' searches, '+(h.newJobs||0)+' new jobs)':(run.step==='classify'?' ('+(c.done||0)+' classified)':''))+' · ₹'+(Math.round((run.costInr||0)*100)/100);
+      var li=run.linkedin||{};st.textContent='Running — '+run.step+(run.step==='linkedin'?' ('+(li.cursor||0)+'/'+((li.units||[]).length||'?')+' LinkedIn queries started, '+((li.active||[]).length)+' running, '+(li.newJobs||0)+' new jobs)':'')+(run.step==='harvest'?' ('+(h.cursor||0)+'/'+(h.units||'?')+' searches, '+(h.newJobs||0)+' new jobs)':(run.step==='classify'?' ('+(c.done||0)+' classified)':''))+' · est. $'+auUsd(run.costInr).toFixed(2);
       var sr=await authFetch('/.netlify/functions/auto-pipeline',{method:'POST',body:JSON.stringify({action:'step',runId:run._id})});var sd=await sr.json();
       if(sd.error){st.textContent='⚠️ '+sd.error;break}run=sd.run;
     }
@@ -8124,10 +8129,10 @@ function downloadFile(content,name,type){
       <div><label class="set-label">Matches per job (phase 2)</label><input id="auCapMatches" type="number" class="set-input"></div>
       <div><label class="set-label">Contacts per company (phase 2)</label><input id="auCapContacts" type="number" class="set-input"></div>
       <div><label class="set-label">Email reveals / day (phase 2)</label><input id="auCapReveals" type="number" class="set-input"></div>
-      <div><label class="set-label">Daily budget (₹)</label><input id="auCapBudget" type="number" class="set-input"></div>
+      <div><label class="set-label">Daily budget (USD)</label><input id="auCapBudget" type="number" step="0.01" class="set-input"></div>
       <div><label class="set-label">LinkedIn queries / day (Apify runs)</label><input id="auCapLi" type="number" class="set-input"></div>
-      <div><label class="set-label">Cost estimate: AI classify ₹/job</label><input id="auCostAi" type="number" step="0.01" class="set-input"></div>
-      <div><label class="set-label">Cost estimate: Apify ₹/LinkedIn query</label><input id="auCostLi" type="number" step="0.5" class="set-input"></div>
+      <div><label class="set-label">Cost estimate: AI classify USD/job</label><input id="auCostAi" type="number" step="0.0001" class="set-input"></div>
+      <div><label class="set-label">Cost estimate: Apify USD/LinkedIn query</label><input id="auCostLi" type="number" step="0.0001" class="set-input"></div>
     </div>
     <div style="font-size:.62rem;font-weight:700;color:var(--g5);margin:.3rem 0">Matching</div>
     <div style="display:flex;gap:.5rem;align-items:flex-end;flex-wrap:wrap;margin-bottom:.6rem">
