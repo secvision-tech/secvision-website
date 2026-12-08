@@ -263,6 +263,7 @@ exports.handler = async (event) => {
       'assignJob': MANAGER_UP, 'unassignJob': MANAGER_UP, 'listAssignees': MANAGER_UP,
       'myWork': ALL_ACTIVE, 'setNextAction': ['super_admin', 'admin', 'manager', 'analyst'],   // #604
       'addJobComment': ALL_ACTIVE, 'getJobActivity': ALL_ACTIVE,
+      'getOutreach': ALL_ACTIVE, 'outreachBoard': ALL_ACTIVE, 'logOutreach': CONTACT_ADD_ROLES, 'updateOutreach': CONTACT_ADD_ROLES,   // #700
       'updateUser': ADMIN_UP, 'deleteUser': ADMIN_UP,
       'saveSettings': null, 'getSettings': ALL_ACTIVE,
       'updateUserPreferences': ALL_ACTIVE,
@@ -1882,6 +1883,81 @@ exports.handler = async (event) => {
       await col.updateOne({ _id: cjDoc._id }, { $push: { comments: comment } });
       return { statusCode: 200, headers: hdrs, body: JSON.stringify({ added: true, comment: comment }) };
     }
+    // ---- #700: client outreach tracking - who was contacted for which job, by which channel, with which
+    // candidate, whether they replied, and when the next follow-up is due. Stored on the job as outreach[].
+    // Sequence: first message, follow-up after OUT_GAP_DAYS[0] days, last message OUT_GAP_DAYS[1] days after that.
+    var OUT_GAP_DAYS = [3, 4], OUT_STATUSES = ['sent', 'replied', 'not_interested', 'bounced', 'closed'];
+    function outNextDue(touchCount, from) { var g = OUT_GAP_DAYS[touchCount - 1]; return g ? new Date(new Date(from).getTime() + g * 86400000) : null; }
+    if (action === 'getOutreach') {
+      var goDoc = await findJobDoc(body.jobId);
+      if (!goDoc) return { statusCode: 404, headers: hdrs, body: JSON.stringify({ error: 'Job not found' }) };
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ outreach: goDoc.outreach || [], maxTouches: OUT_GAP_DAYS.length + 1 }) };
+    }
+    if (action === 'logOutreach') {
+      var loDoc = await findJobDoc(body.jobId);
+      if (!loDoc) return { statusCode: 404, headers: hdrs, body: JSON.stringify({ error: 'Job not found' }) };
+      var loName = String(body.contactName || '').trim().slice(0, 120);
+      if (!loName) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'Contact name required' }) };
+      var loChan = /^(LinkedIn|Email|Phone|Other)$/.test(body.channel) ? body.channel : 'LinkedIn';
+      var loAt = body.sentAt ? new Date(body.sentAt) : new Date(); if (isNaN(loAt.getTime())) loAt = new Date();
+      var loDup = (loDoc.outreach || []).some(function (o) { return String(o.contactName || '').toLowerCase() === loName.toLowerCase() && o.status === 'sent'; });
+      if (loDup) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: loName + ' already has an open outreach on this job - log a follow-up on that row instead' }) };
+      var loEntry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), contactName: loName, contactTitle: String(body.contactTitle || '').slice(0, 120),
+        channel: loChan, candidate: String(body.candidate || '').trim().slice(0, 120), note: String(body.note || '').trim().slice(0, 500), status: 'sent',
+        touches: [{ at: loAt, by: authUser.email, channel: loChan }], nextDue: outNextDue(1, loAt), createdAt: new Date(), createdBy: authUser.email };
+      var loSet = { lastActivityAt: new Date() };
+      if (!loDoc.status || loDoc.status === 'new' || loDoc.status === 'reviewed') { loSet.status = 'contacted'; loSet.statusUpdatedAt = new Date(); }
+      await col.updateOne({ _id: loDoc._id }, { $push: { outreach: loEntry }, $set: loSet });
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ logged: true, entry: loEntry }) };
+    }
+    if (action === 'updateOutreach') {
+      var uoDoc = await findJobDoc(body.jobId);
+      if (!uoDoc) return { statusCode: 404, headers: hdrs, body: JSON.stringify({ error: 'Job not found' }) };
+      var uoE = (uoDoc.outreach || []).filter(function (o) { return o.id === body.id; })[0];
+      if (!uoE) return { statusCode: 404, headers: hdrs, body: JSON.stringify({ error: 'Outreach entry not found' }) };
+      var uoOp = String(body.op || '');
+      if (uoOp === 'delete') {
+        await col.updateOne({ _id: uoDoc._id }, { $pull: { outreach: { id: uoE.id } } });
+        return { statusCode: 200, headers: hdrs, body: JSON.stringify({ deleted: true }) };
+      }
+      if (uoOp === 'followup') {
+        if (uoE.status !== 'sent') return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'This outreach is no longer open' }) };
+        if ((uoE.touches || []).length >= OUT_GAP_DAYS.length + 1) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'All ' + (OUT_GAP_DAYS.length + 1) + ' messages of the sequence are already logged' }) };
+        var uoChan = /^(LinkedIn|Email|Phone|Other)$/.test(body.channel) ? body.channel : uoE.channel;
+        uoE.touches = (uoE.touches || []).concat([{ at: new Date(), by: authUser.email, channel: uoChan }]);
+        uoE.nextDue = outNextDue(uoE.touches.length, new Date());
+      } else if (uoOp === 'reopen') {
+        uoE.status = 'sent'; uoE.nextDue = outNextDue((uoE.touches || []).length, new Date()); delete uoE.repliedAt;
+      } else if (OUT_STATUSES.indexOf(uoOp) > 0) {
+        uoE.status = uoOp; uoE.nextDue = null; uoE.closedAt = new Date(); if (uoOp === 'replied') uoE.repliedAt = new Date();
+      } else return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'Unknown operation' }) };
+      if (body.note != null) uoE.note = String(body.note).trim().slice(0, 500);
+      await col.updateOne({ _id: uoDoc._id, 'outreach.id': uoE.id }, { $set: { 'outreach.$': uoE, lastActivityAt: new Date() } });
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ updated: true, entry: uoE }) };
+    }
+    if (action === 'outreachBoard') {
+      var obJobs = await col.find({ 'outreach.0': { $exists: true } }).project({ title: 1, titleClean: 1, company: 1, detectedCountry: 1, outreach: 1 }).limit(3000).toArray();
+      var obNow = new Date(), obEnd = new Date(obNow); obEnd.setUTCHours(23, 59, 59, 999);
+      var obDayStart = body.dayStart ? new Date(body.dayStart) : new Date(obNow.getTime() - (obNow.getTime() % 86400000));
+      var obT = { contacts: 0, messages: 0, replied: 0, notInterested: 0, bounced: 0, open: 0, finished: 0, today: 0, last7: 0 }, obDue = [], obReplies = [];
+      obJobs.forEach(function (j) {
+        (j.outreach || []).forEach(function (o) {
+          var t = o.touches || [], first = t[0] ? new Date(t[0].at) : null, last = t.length ? new Date(t[t.length - 1].at) : null;
+          obT.contacts++; obT.messages += t.length;
+          if (first && first >= obDayStart) obT.today++;
+          if (first && obNow - first < 7 * 86400000) obT.last7++;
+          var row = { jobId: String(j._id), title: j.titleClean || j.title || '', company: j.company || '', country: j.detectedCountry || '', id: o.id, contactName: o.contactName, contactTitle: o.contactTitle || '', channel: o.channel, candidate: o.candidate || '', touches: t.length, lastAt: last, nextDue: o.nextDue || null, by: o.createdBy || '', note: o.note || '' };
+          if (o.status === 'replied') { obT.replied++; row.repliedAt = o.repliedAt || null; obReplies.push(row); }
+          else if (o.status === 'not_interested') obT.notInterested++;
+          else if (o.status === 'bounced') obT.bounced++;
+          else if (o.status === 'sent') { if (o.nextDue) { obT.open++; if (new Date(o.nextDue) <= obEnd) obDue.push(row); } else obT.finished++; }
+        });
+      });
+      obDue.sort(function (a, b) { return new Date(a.nextDue) - new Date(b.nextDue); });
+      obReplies.sort(function (a, b) { return new Date(b.repliedAt || 0) - new Date(a.repliedAt || 0); });
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ totals: obT, due: obDue.slice(0, 200), replies: obReplies.slice(0, 20), maxTouches: OUT_GAP_DAYS.length + 1 }) };
+    }
+
     if (action === 'getJobActivity') {
       var gaDoc = await findJobDoc(body.jobId);
       if (!gaDoc) return { statusCode: 404, headers: hdrs, body: JSON.stringify({ error: 'Job not found' }) };
