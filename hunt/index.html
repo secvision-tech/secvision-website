@@ -1022,8 +1022,9 @@ function engChip(j){
   var C={'C2C':['#DCFCE7','#166534','C2C'],'C2C-likely':['#ECFDF5','#047857','C2C?'],'W2-contract':['#FEF3C7','#92400E','W2'],'Direct-hire':['#F3F4F6','#4B5563','Direct'],'Expert-gig':['#EDE9FE','#5B21B6','Gig']}[m]||['#F3F4F6','#4B5563',m];
   var off=j.offshoreOk==='yes'?' 🌏':(j.offshoreOk==='no'?' 🚫':'');
   if(j.vendorClosed)off+=' ⛔';   // #696: W-2 only / closed to third-party firms
+  if(j.contractToHire)off+=' →FTE';   // #702: contract-to-hire
   var wm=j.workMode&&j.workMode!=='unknown'?' · '+j.workMode:'';   // #636
-  return ' <span title="'+esc(m+wm+(j.engagementAI?' (AI)':' (rules)')+(j.engagementEvidence?' — '+j.engagementEvidence:'')+(j.offshoreOk&&j.offshoreOk!=='unknown'?' · offshore '+j.offshoreOk:'')+(j.vendorClosed?' · ⛔ closed to third-party firms (W-2 only / no C2C): not workable through SecVision or a partner':''))+'" style="font-size:.5rem;background:'+C[0]+';color:'+C[1]+';padding:.05rem .3rem;border-radius:3px;font-weight:700;white-space:nowrap">'+C[2]+off+'</span>';
+  return ' <span title="'+esc(m+wm+(j.engagementAI?' (AI)':' (rules)')+(j.engagementEvidence?' — '+j.engagementEvidence:'')+(j.offshoreOk&&j.offshoreOk!=='unknown'?' · offshore '+j.offshoreOk:'')+(j.vendorClosed?' · ⛔ closed to third-party firms (W-2 only / no C2C): not workable through SecVision or a partner':'')+(j.contractToHire?' · →FTE contract-to-hire: the client intends to convert the consultant to a permanent employee, so it needs a consultant resident in the job country':''))+'" style="font-size:.5rem;background:'+C[0]+';color:'+C[1]+';padding:.05rem .3rem;border-radius:3px;font-weight:700;white-space:nowrap">'+C[2]+off+'</span>';
 }
 function statusBadge(status){
   var cls={'new':'status-new','reviewed':'status-reviewed','contacted':'status-contacted','archived':'status-archived'};
@@ -2243,11 +2244,11 @@ async function saveJobPdf(i){
       styles:{fontSize:10,cellPadding:5,valign:'top',textColor:[30,41,59],lineColor:[226,232,240]},columnStyles:{0:{cellWidth:140,fontStyle:'bold',fillColor:[248,250,252]},1:{cellWidth:W-2*M-140}},margin:{left:M,right:M}});
     y=doc.lastAutoTable.finalY+10;
   };
-  var eng=(j.engagementModel&&j.engagementModel!=='Unknown')?j.engagementModel+(j.workMode&&j.workMode!=='unknown'?' · '+j.workMode:'')+(j.offshoreOk==='yes'?' · offshore OK':(j.offshoreOk==='no'?' · not offshoreable':''))+(j.vendorClosed?' · closed to third-party firms':''):'—';
+  var eng=(j.engagementModel&&j.engagementModel!=='Unknown')?j.engagementModel+(j.workMode&&j.workMode!=='unknown'?' · '+j.workMode:'')+(j.offshoreOk==='yes'?' · offshore OK':(j.offshoreOk==='no'?' · not offshoreable':''))+(j.vendorClosed?' · closed to third-party firms':'')+(j.contractToHire?' · contract-to-hire':''):(j.contractToHire?'contract-to-hire':'—');
   kv('Job details',[
     ['Job ID',String(j._id||j.jobId||'')],['Source ID',j._id&&j.jobId&&String(j.jobId)!==String(j._id)?String(j.jobId):'—'],['Posted',j.dateRaw||j.datePosted?fmtDate(j.dateRaw||j.datePosted):'—'],['Source',val(j.source)],
     ['Company',val(j.company)],['Company type',val(j.companyType)],['Location',val(j.location)],['Company Country',val(j.detectedCountry)],
-    ['Job type',val(j.jobType)],['Remote',val(j.remote)],['Contract duration',val(j.contractDuration)],['Engagement model',eng],
+    ['Job type',val(j.jobType)],['Remote',val(j.remote)],['Contract duration',val(j.contractDuration)+(j.contractToHire?' <span title="The client intends to convert the consultant to a permanent employee after the contract period. Needs a consultant resident in the job country who is open to conversion." style="font-size:.6rem;background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;border-radius:3px;padding:0 .3rem;font-weight:600">Contract-to-hire</span>':'')],['Engagement model',eng],
     ['Salary / Rate',val(j.salary)]].concat(isMarginRole()?[['Margin',j.margin!=null&&j.margin!==''?String(j.margin):'20% (default)']]:[]).concat([['Experience',val(j.experience)],['Eligibility',val(j.eligibility)],
     ['Contact',val(j.contact)],['Status',val(j.status)],['Owner',j.assignedTo?(j.assignedTo.name||j.assignedTo.email):'—'],['Posting link',val(j.applyLink)]
   ]));
@@ -4238,15 +4239,15 @@ async function saveMatchThreshold(){
 // #694/#695: one-off maintenance - re-check saved jobs against the corrected nearshore and tool-name rules (no AI)
 async function recheckJobFacts(){
   var st=document.getElementById('rcStatus'),btn=document.getElementById('rcBtn');
-  if(!confirm('Re-check all saved jobs?\n\n- Postings limited to one country ("remote within the U.S.") are marked not offshoreable.\n- Postings that are W-2 only or closed to third-party firms are marked closed.\n- "Offshore OK" that was based only on the word "nearshore" becomes "unknown".\n- Tool names picked up from inside other words are removed.\n- A job poster ("Posted By: ...") or hourly rate written only in the description is filled in where missing.\n\nNo AI cost. Saved matches for changed jobs will show as stale and be re-scored on the next match run.'))return;
-  btn.disabled=true;var after=null,scanned=0,off=0,usOnly=0,closed=0,tools=0,posters=0,rates=0,samples=[];
+  if(!confirm('Re-check all saved jobs?\n\n- Postings limited to one country ("remote within the U.S.") are marked not offshoreable.\n- Postings that are W-2 only or closed to third-party firms are marked closed.\n- "Offshore OK" that was based only on the word "nearshore" becomes "unknown".\n- Tool names picked up from inside other words are removed.\n- A job poster ("Posted By: ...") or hourly rate written only in the description is filled in where missing.\n- Contract-to-hire postings are labelled and marked not offshoreable.\n\nNo AI cost. Saved matches for changed jobs will show as stale and be re-scored on the next match run.'))return;
+  btn.disabled=true;var after=null,scanned=0,off=0,usOnly=0,closed=0,tools=0,posters=0,rates=0,c2h=0,samples=[];
   try{
     for(var guard=0;guard<200;guard++){
       st.textContent='Checking… '+scanned+' jobs so far';
       var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'recheckJobFacts',after:after})});var d=await r.json();
       if(d.error){st.textContent='⚠️ '+d.error;break}
-      scanned+=d.scanned||0;off+=d.offshoreChanged||0;usOnly+=d.usOnlyMarked||0;closed+=d.closedMarked||0;tools+=d.toolsCleaned||0;posters+=d.postersFound||0;rates+=d.ratesFound||0;samples=samples.concat(d.samples||[]).slice(0,5);after=d.after;
-      if(d.done||!d.after){st.textContent='✅ '+scanned+' jobs checked · country-limited: '+usOnly+' · closed to third parties: '+closed+' · nearshore corrected: '+off+' · tools cleaned: '+tools+' · posters found in text: '+posters+' · rates found in text: '+rates;if(samples.length)st.title=samples.join('\n');break}
+      scanned+=d.scanned||0;off+=d.offshoreChanged||0;usOnly+=d.usOnlyMarked||0;closed+=d.closedMarked||0;tools+=d.toolsCleaned||0;posters+=d.postersFound||0;rates+=d.ratesFound||0;c2h+=d.c2hMarked||0;samples=samples.concat(d.samples||[]).slice(0,5);after=d.after;
+      if(d.done||!d.after){st.textContent='✅ '+scanned+' jobs checked · country-limited: '+usOnly+' · closed to third parties: '+closed+' · nearshore corrected: '+off+' · tools cleaned: '+tools+' · posters found in text: '+posters+' · rates found in text: '+rates+' · contract-to-hire: '+c2h;if(samples.length)st.title=samples.join('\n');break}
     }
   }catch(e){st.textContent='⚠️ '+e.message}
   btn.disabled=false;
@@ -6559,6 +6560,7 @@ async function contactClient(ci){
   if(wmT==='hybrid'||wmT==='onsite'||/^(no|false)\b|on-?site|hybrid/i.test(rmT)){if(!/\b\d\s*days?\b|per week|a week/i.test(j.description||''))miss.push('the expected on-site days per week at '+(j.location||'the client location'))}
   var onsiteT=wmT==='hybrid'||wmT==='onsite'||/^(no|false)\b|on-?site|hybrid/i.test(rmT);
   var cty=String(j.detectedCountry||j.country||'').trim();if(!cty||/^unknown$/i.test(cty))cty='your country';
+  var c2hT=!!j.contractToHire||/\bcontract[\s-]*to[\s-]*(hire|perm)|\btemp[\s-]*to[\s-]*(hire|perm)|\bC2H\b/i.test(j.description||'');if(c2hT)onsiteT=true;   // #702: contract-to-hire needs a local consultant
   if(!onsiteT)miss.push('whether remote delivery from India is acceptable, or you need an engineer resident in '+cty);
   if(!/shift|edt|est|overlap|hours/i.test(j.description||''))miss.push('the expected working-hours overlap / shift timings');
   if(!has(j.contractDuration))miss.push('the contract duration and expected start date');
@@ -6572,9 +6574,9 @@ async function contactClient(ci){
    +(has(j.compliance)?'\u2022 Compliance: '+j.compliance+'\n':'')
    +'\u2022 Location/Mode: '+(j.location||'-')+'\n'
    +(miss.length?'\nTo propose the right consultants quickly, could you please confirm:\n'+miss.map(function(m,i){return (i+1)+'. '+m.charAt(0).toUpperCase()+m.slice(1)}).join('\n')+'\n':'')
-   +'\nWe can help in either of two ways:\n'
+   +'\n'+(onsiteT?'How we can help:':'We can help in either of two ways:')+'\n'
    +(onsiteT?'':'\nOption 1 - Remote consultant from India: a certified, technically screened consultant working remotely from India with agreed overlap to your business hours, engaged on contract through SecVision.\n')
-   +'\n'+(onsiteT?'Consultant':'Option 2 - Consultant')+' based in '+cty+': if you need an engineer resident in '+cty+', we find and technically screen a suitable consultant there and introduce them to you. You engage them directly. Our charge is a one-time fee of USD '+localFeeFor(j)+' for this role, payable only when the consultant you select starts, with no ongoing margin.\n'
+   +'\n'+(onsiteT?'Consultant':'Option 2 - Consultant')+' based in '+cty+': '+(c2hT?'as you intend to convert the consultant to a permanent employee':'if you need an engineer resident in '+cty)+', we find and technically screen a suitable consultant '+(c2hT?'in '+cty+' who is open to permanent conversion':'there')+' and introduce them to you. You engage them directly. Our charge is a one-time fee of USD '+localFeeFor(j)+' for this role, payable only when the consultant you select starts, with no ongoing margin.\n'
    +'\nAbout us, briefly: SecVision Technologies is a Pune-based cybersecurity services company led by a Microsoft Certified Cybersecurity Architect Expert (18+ years, 2 US patents).\n'
    +'\nWe can share matched consultant profiles as soon as these are confirmed. Beyond this requirement, we would value building a long-term partnership with '+(j.company||'your team')+' — so you have a reliable bench partner for future security staffing needs as well.\n\nBest regards,\nSunil Shilimkar\nBusiness Head, SecVision Technologies LLP\nsunil@secvisiontech.com | www.secvisiontech.com';
   var to=window._ctTo;
@@ -7821,7 +7823,7 @@ async function enrichJob(i){
     show(2,'⏳','checking saved contacts…');
     try{
       // #701: poster and rate written only in the description text ("Posted By: ...", "$45/hour")
-      try{var rf=await post('job-db',{action:'recheckJobFacts',jobId:String(jobId)});if(rf&&rf.set){['posterFullName','posterEmail','contact','salary'].forEach(function(k){if(rf.set[k])j[k]=rf.set[k]});if(rf.set.posterFullName||rf.set.salary)viewDirty=true}}catch(e){}
+      try{var rf=await post('job-db',{action:'recheckJobFacts',jobId:String(jobId)});if(rf&&rf.set){['posterFullName','posterEmail','contact','salary','contractToHire','offshoreOk','engagementEvidence','vendorClosed'].forEach(function(k){if(rf.set[k]!==undefined)j[k]=rf.set[k]});if(Object.keys(rf.set).length)viewDirty=true}}catch(e){}
       var ctRaw=String(j.contact||''),ctIsPoster=/\(https?:/.test(ctRaw)||!/[(,]/.test(ctRaw);   // the contact field can also hold a list of saved contacts
       var posterName=String(j.posterFullName||(ctIsPoster?ctRaw:'')).replace(/\s*\(.*$/,'').trim(),posterUrl=j.posterProfileUrl||(ctRaw.match(/https?:\/\/[^\s)]+/)||[''])[0];
       if(/^(n\/a|see details|not specified)$/i.test(posterName))posterName='';

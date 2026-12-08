@@ -48,7 +48,9 @@ function classifyEngagement(job) {
   else if ((s = snippet(text, RX.offshoreNo)) || (!inIndia && (s = snippet(text.replace(RX.offshoreBoilerplate, ' '), RX.withinCountry)))) { offshoreOk = 'no'; oe = '"' + s + '"'; }
   else if ((s = snippet(text.replace(RX.offshoreBoilerplate, ' '), RX.offshoreYes))) { offshoreOk = 'yes'; oe = '"' + s + '"'; }
   else if (/india/i.test(job.detectedCountry || '') || /india/i.test(job.location || '')) { offshoreOk = 'yes'; oe = 'India-located posting'; }
-  return { model: model, offshoreOk: offshoreOk, evidence: evidence + (oe ? (evidence ? ' · ' : '') + 'offshore ' + offshoreOk + ': ' + oe : '') };
+  var c2h = isContractToHire(text);   // #702
+  if (c2h && !inIndia && offshoreOk !== 'no' && !(offshoreOk === 'yes' && /\b(offshore|off-shore|india)\b/i.test(text))) { offshoreOk = 'no'; oe = 'contract-to-hire (client intends to hire as employee)'; }
+  return { contractToHire: c2h, model: model, offshoreOk: offshoreOk, evidence: evidence + (oe ? (evidence ? ' · ' : '') + 'offshore ' + offshoreOk + ': ' + oe : '') };
 }
 // #616: many JDs carry the real city in the body ("Locations: Louisville", "Location: Plano, TX") while the
 // job-board location field only says the country. Returns the city string or ''.
@@ -225,6 +227,18 @@ function recheckSavedJob(job) {
     var ro = reverifyOffshoreJob(job);
     if (ro) { Object.assign(set, ro); tags.push('nearshore'); }
   }
+  // (d) #702 contract-to-hire: label it, and it cannot be delivered from offshore
+  var c2h = isContractToHire(text);
+  if (c2h !== !!job.contractToHire) set.contractToHire = c2h;
+  if (c2h) {
+    var offNow = set.offshoreOk || job.offshoreOk;
+    if (!inIndia && offNow !== 'no' && !(offNow === 'yes' && /\b(offshore|off-shore|india)\b/i.test(body))) {
+      set.offshoreOk = 'no';
+      set.engagementEvidence = String(set.engagementEvidence || job.engagementEvidence || '').replace(/ · offshore (yes|unknown)( \([^)]*\))?/i, '') + ' · offshore no (contract-to-hire: client intends to hire as employee) · [re-checked]';
+      tags.push('c2hOffshore');
+    }
+    if (set.contractToHire) tags.push('c2h');
+  }
   // (c) closed to third-party firms
   var vc = isVendorClosed(job.engagementModel, text + ' ' + String(job.engagementEvidence || ''));
   if (vc !== !!job.vendorClosed) { set.vendorClosed = vc; if (vc) tags.push('closed'); }
@@ -299,10 +313,13 @@ async function classifyEngagementAI(job, opts) {
     if (MODELS.indexOf(c.engagementModel) < 0) c.engagementModel = 'Unknown';
     c = verifyAgainstEvidence(c, desc);   // #636d
     var d = deriveOffshore(c, job);
+    var c2hAI = isContractToHire((job.title || '') + ' ' + desc);   // #702
+    if (c2hAI && d.offshoreOk !== 'no' && !/india/i.test(String(job.detectedCountry || '') + ' ' + String(job.location || '')) && c.offshoreStated !== 'yes') d = { offshoreOk: 'no', why: 'contract-to-hire: client intends to hire as employee' };
     var ev = (Array.isArray(c.evidence) ? c.evidence : []).filter(Boolean).map(function (q) { return '"' + String(q).replace(/\s+/g, ' ').slice(0, 90) + '"'; }).join(' · ');
     var tags = [c.workMode && c.workMode !== 'unknown' ? c.workMode : '', c.locality && c.locality !== 'none' ? c.locality : '', c.clearance && c.clearance !== 'none' ? 'clearance:' + c.clearance : '', c.workAuth && c.workAuth !== 'none' ? c.workAuth : '', c.payType && c.payType !== 'none' ? c.payType : ''].filter(Boolean).join(', ');
     return {
       vendorClosed: isVendorClosed(c.engagementModel, (Array.isArray(c.evidence) ? c.evidence.join(' ') : '') + ' ' + (job.title || '') + ' ' + desc),   // #696
+      contractToHire: c2hAI,
       model: c.engagementModel, offshoreOk: d.offshoreOk,
       evidence: 'AI: ' + (tags || 'no restrictions found') + (d.why ? ' · offshore ' + d.offshoreOk + ' (' + d.why + ')' : '') + (ev ? ' · ' + ev : '') + (c._adjusted && c._adjusted.length ? ' · [verified: ' + c._adjusted.join(', ') + ']' : ''),
       ai: { workMode: c.workMode || 'unknown', locality: c.locality || 'none', workAuth: c.workAuth || 'none', clearance: c.clearance || 'none', payType: c.payType || 'none', offshoreStated: c.offshoreStated || 'unstated', jdCity: String(c.jdCity || '').slice(0, 60), confidence: typeof c.confidence === 'number' ? c.confidence : null,
@@ -315,7 +332,7 @@ async function classifyEngagementAI(job, opts) {
 }
 // Fields to $set on a job doc from an AI result
 function aiSetFields(r, job) {
-  var set = { engagementModel: r.model, offshoreOk: r.offshoreOk, engagementEvidence: r.evidence, engagementAI: true, workMode: r.ai.workMode, engagementDetail: r.ai, domain: r.ai.domain || 'other', vendorClosed: !!r.vendorClosed };
+  var set = { engagementModel: r.model, offshoreOk: r.offshoreOk, engagementEvidence: r.evidence, engagementAI: true, workMode: r.ai.workMode, engagementDetail: r.ai, domain: r.ai.domain || 'other', vendorClosed: !!r.vendorClosed, contractToHire: !!r.contractToHire };
   // #641: specific technologies from the JD. The keyword extractor often leaves tools as "AWS, Azure" for a JD
   // full of Security Lake / OCSF / Glue — merge the AI list in (AI first, then whatever was there), de-duplicated.
   if (r.ai.technologies && r.ai.technologies.length) {
@@ -364,6 +381,11 @@ function isSecurityRoleStrict(job, excludeCompanies) {
   return n >= 4;
 }
 
+// #702: contract-to-hire - the client intends to convert the contractor into its own permanent employee.
+// That needs local work authorization, so such a posting is never offshoreable (outside India-located postings).
+var C2H_RX = /\bcontract[\s-]*to[\s-]*(?:hire|perm(?:anent)?)\b|\btemp(?:orary)?[\s-]*to[\s-]*(?:hire|perm(?:anent)?)\b|\bC2H\b|\bright[\s-]to[\s-]hire\b|\bconver(?:t|ts|sion|ting)\s+(?:in)?to\s+(?:an?\s+)?(?:permanent|full[\s-]?time|FTE|perm)\b|\b(?:permanent|full[\s-]?time|FTE)\s+conversion\b|\bupon\s+permanent\s+conversion\b/i;
+function isContractToHire(text) { return C2H_RX.test(String(text || '').replace(/<[^>]+>/g, ' ')); }
+
 // #701: facts a posting states only in its description text - who posted it and the offered rate.
 // Text patterns only (no AI). Returns { posterName, posterEmail, rate }, each '' when not stated.
 var PF_STOP = /^(team|teams|department|dept|recruitment|recruiting|recruiter|hiring|hr|human|resources|us|information|details|person|name|manager|talent|acquisition|staffing|the|our|your|apply|now|email|phone|via|please|and|or|for|at|to|on|in|click|here|company|confidential|senior|junior|lead|partner|consultant|engineer|analyst|specialist|centers?|security|operations|enterprise|cloud|network|engineering|technology|technologies|services|solutions|support|sales|global|group|inc|llc|ltd|corp|systems|software|digital|cyber|data|it|soc|client|customer|vendor|business|project|program|account|splunk|azure|microsoft|aws|google|cisco|n\/a|na|tbd)$/i;
@@ -399,4 +421,4 @@ function extractPostingFacts(description) {
   return out;
 }
 
-module.exports = { extractPostingFacts: extractPostingFacts, isSecurityRoleStrict: isSecurityRoleStrict, EXCLUDE_COMPANIES_DEFAULT: EXCLUDE_COMPANIES_DEFAULT, isContractPosting: isContractPosting, classifyEngagement: classifyEngagement, classifyEngagementAI: classifyEngagementAI, reverifyOffshoreJob: reverifyOffshoreJob, recheckSavedJob: recheckSavedJob, isVendorClosed: isVendorClosed, aiSetFields: aiSetFields, extractJdLocation: extractJdLocation, isBareLocation: isBareLocation };
+module.exports = { extractPostingFacts: extractPostingFacts, isContractToHire: isContractToHire, isSecurityRoleStrict: isSecurityRoleStrict, EXCLUDE_COMPANIES_DEFAULT: EXCLUDE_COMPANIES_DEFAULT, isContractPosting: isContractPosting, classifyEngagement: classifyEngagement, classifyEngagementAI: classifyEngagementAI, reverifyOffshoreJob: reverifyOffshoreJob, recheckSavedJob: recheckSavedJob, isVendorClosed: isVendorClosed, aiSetFields: aiSetFields, extractJdLocation: extractJdLocation, isBareLocation: isBareLocation };
