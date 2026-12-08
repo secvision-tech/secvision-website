@@ -363,4 +363,40 @@ function isSecurityRoleStrict(job, excludeCompanies) {
    /\bnist\s*(?:csf|800|rmf)/i, /\bcissp\b/i, /\boscp\b/i, /\bgcih\b/i, /\bconditional\s*access\b/i, /\bzero\s*trust\b/i, /\bdevsecops\b/i].forEach(function (re) { if (re.test(d)) n++; });
   return n >= 4;
 }
-module.exports = { isSecurityRoleStrict: isSecurityRoleStrict, EXCLUDE_COMPANIES_DEFAULT: EXCLUDE_COMPANIES_DEFAULT, isContractPosting: isContractPosting, classifyEngagement: classifyEngagement, classifyEngagementAI: classifyEngagementAI, reverifyOffshoreJob: reverifyOffshoreJob, recheckSavedJob: recheckSavedJob, isVendorClosed: isVendorClosed, aiSetFields: aiSetFields, extractJdLocation: extractJdLocation, isBareLocation: isBareLocation };
+
+// #701: facts a posting states only in its description text - who posted it and the offered rate.
+// Text patterns only (no AI). Returns { posterName, posterEmail, rate }, each '' when not stated.
+var PF_STOP = /^(team|teams|department|dept|recruitment|recruiting|recruiter|hiring|hr|human|resources|us|information|details|person|name|manager|talent|acquisition|staffing|the|our|your|apply|now|email|phone|via|please|and|or|for|at|to|on|in|click|here|company|confidential|senior|junior|lead|partner|consultant|engineer|analyst|specialist|centers?|security|operations|enterprise|cloud|network|engineering|technology|technologies|services|solutions|support|sales|global|group|inc|llc|ltd|corp|systems|software|digital|cyber|data|it|soc|client|customer|vendor|business|project|program|account|splunk|azure|microsoft|aws|google|cisco|n\/a|na|tbd)$/i;
+function extractPostingFacts(description) {
+  var out = { posterName: '', posterEmail: '', rate: '' };
+  var d = String(description || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+  if (!d) return out;
+  var pm = null, lab = /\b(?:posted\s*by|recruiter(?:\s*name)?|contact(?:\s*person|\s*name)?|point\s*of\s*contact|hiring\s*manager|hiring\s*contact|job\s*poster)\s*[:\-–]\s*/gi, lm;
+  while (!pm && (lm = lab.exec(d))) {
+    var nm = /^((?:Dr\.?\s|Mr\.?\s|Ms\.?\s|Mrs\.?\s)?[A-Z][A-Za-z.'’-]*(?:[ \t]+[A-Z][A-Za-z.'’-]*){1,3})/.exec(d.slice(lm.index + lm[0].length));
+    if (nm) { var w0 = nm[1].replace(/^(?:Dr|Mr|Ms|Mrs)\.?\s/, '').trim().split(/\s+/); var weak = /^(?:contact|point|hiring)/i.test(lm[0]) && !/:\s*$/.test(lm[0]);   // weak labels need a colon
+      if (!weak && w0.length >= 2 && !PF_STOP.test(w0[0].replace(/[.']/g, '')) && !PF_STOP.test(w0[1].replace(/[.']/g, ''))) pm = { 0: lm[0] + nm[0], 1: w0.join(' '), index: lm.index }; }
+  }
+  if (pm) {
+    var words = pm[1].trim().split(/\s+/), keep = [];
+    for (var i = 0; i < words.length; i++) { if (PF_STOP.test(words[i].replace(/[.']/g, ''))) break; keep.push(words[i]); }
+    while (keep.length > 4) keep.pop();
+    if (keep.length >= 2 && keep.join(' ').length <= 40) {
+      out.posterName = keep.join(' ').replace(/[.,;:\-]+$/, '');
+      var mails = d.match(/[\w.+-]+@[\w-]+\.[\w.-]*[a-z]/gi) || [];
+      var near = d.slice(pm.index, pm.index + pm[0].length + 200).match(/[\w.+-]+@[\w-]+\.[\w.-]*[a-z]/i);
+      var last = keep[keep.length - 1].toLowerCase().replace(/[^a-z]/g, ''), first = keep[0].toLowerCase().replace(/[^a-z]/g, '');
+      var byName = mails.filter(function (m) { var l = m.split('@')[0].toLowerCase(); return (last.length > 2 && l.indexOf(last) >= 0) || (first.length > 2 && l.indexOf(first) >= 0); })[0];
+      out.posterEmail = byName || (near ? near[0] : '');
+    }
+  }
+  var CUR = '(?:US\\s?\\$|CA\\s?\\$|C\\$|AU\\s?\\$|A\\$|\\$|USD|CAD|AUD|GBP|EUR|\\u00a3|\\u20ac)';
+  var NUM = '\\d{2,3}(?:\\.\\d{1,2})?';
+  var hr = new RegExp(CUR + '\\s?' + NUM + '(?:\\s?(?:-|\\u2013|to)\\s?' + CUR + '?\\s?' + NUM + ')?\\s?(?:\\/|per|an|a|p\\.?)\\s?(?:hour|hr|h)\\b', 'i').exec(d);
+  var day = hr ? null : new RegExp(CUR + '\\s?\\d{3,4}(?:\\s?(?:-|\\u2013|to)\\s?' + CUR + '?\\s?\\d{3,4})?\\s?(?:\\/|per|a|p\\.?)\\s?day\\b', 'i').exec(d);
+  var rm = hr || day;
+  if (rm) out.rate = rm[0].replace(/\s+/g, ' ').replace(/\s?\/\s?/, '/').trim();
+  return out;
+}
+
+module.exports = { extractPostingFacts: extractPostingFacts, isSecurityRoleStrict: isSecurityRoleStrict, EXCLUDE_COMPANIES_DEFAULT: EXCLUDE_COMPANIES_DEFAULT, isContractPosting: isContractPosting, classifyEngagement: classifyEngagement, classifyEngagementAI: classifyEngagementAI, reverifyOffshoreJob: reverifyOffshoreJob, recheckSavedJob: recheckSavedJob, isVendorClosed: isVendorClosed, aiSetFields: aiSetFields, extractJdLocation: extractJdLocation, isBareLocation: isBareLocation };

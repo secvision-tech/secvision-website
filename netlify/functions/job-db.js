@@ -1988,8 +1988,12 @@ exports.handler = async (event) => {
       var rcEng = require('./engagement');
       var rcQ = {};
       if (body.after) { try { rcQ._id = { $gt: new (require('mongodb').ObjectId)(String(body.after)) }; } catch (e) {} }
-      var rcJobs = await col.find(rcQ).sort({ _id: 1 }).limit(300).project({ title: 1, description: 1, tools: 1, offshoreOk: 1, workMode: 1, engagementModel: 1, engagementEvidence: 1, engagementDetail: 1, detectedCountry: 1, location: 1, vendorClosed: 1 }).toArray();
-      var rcOps = [], rcOff = 0, rcUsOnly = 0, rcClosed = 0, rcTools = 0, rcSamples = [];
+      if (body.jobId) {   // #701: single job (Enrich Job)
+        rcQ = { jobId: String(body.jobId) };
+        if (/^[0-9a-f]{24}$/i.test(String(body.jobId))) { try { rcQ = { $or: [{ jobId: String(body.jobId) }, { _id: new (require('mongodb').ObjectId)(String(body.jobId)) }] }; } catch (e) {} }
+      }
+      var rcJobs = await col.find(rcQ).sort({ _id: 1 }).limit(300).project({ title: 1, description: 1, tools: 1, offshoreOk: 1, workMode: 1, engagementModel: 1, engagementEvidence: 1, engagementDetail: 1, detectedCountry: 1, location: 1, vendorClosed: 1, posterFullName: 1, posterEmail: 1, contact: 1, salary: 1 }).toArray();
+      var rcOps = [], rcOff = 0, rcUsOnly = 0, rcClosed = 0, rcTools = 0, rcPoster = 0, rcRate = 0, rcSamples = [], rcSetOne = null;
       rcJobs.forEach(function (j) {
         var setR = {};
         try {   // #694 nearshore, #697 country-limited postings, #696 closed to third-party firms
@@ -2010,11 +2014,19 @@ exports.handler = async (event) => {
           });
           if (rcDropped.length) { setR.tools = rcKeep.join(', ') || 'See details'; rcTools++; if (rcSamples.length < 5) rcSamples.push((j.title || '').slice(0, 50) + ': removed ' + rcDropped.join(', ')); }
         }
+        try {   // #701: poster and rate stated only in the description text
+          var pf = rcEng.extractPostingFacts(j.description);
+          var hasPoster = j.posterFullName && String(j.posterFullName).trim();
+          if (!hasPoster && pf.posterName) { setR.posterFullName = pf.posterName; if (!j.contact || /^(n\/a|see details|not specified)?$/i.test(String(j.contact).trim())) setR.contact = pf.posterName; rcPoster++; }
+          if (pf.posterEmail && !j.posterEmail && (!hasPoster || String(j.posterFullName).trim().toLowerCase() === pf.posterName.toLowerCase())) setR.posterEmail = pf.posterEmail;
+          if (pf.rate && (!j.salary || /^(not disclosed|n\/a|see details|not specified)?$/i.test(String(j.salary).trim()))) { setR.salary = pf.rate; rcRate++; }
+        } catch (e) {}
         if (Object.keys(setR).length) rcOps.push({ updateOne: { filter: { _id: j._id }, update: { $set: setR } } });
+        if (body.jobId) rcSetOne = setR;
       });
       if (rcOps.length && !body.dryRun) await col.bulkWrite(rcOps, { ordered: false });
       var rcLast = rcJobs.length ? String(rcJobs[rcJobs.length - 1]._id) : null;
-      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ scanned: rcJobs.length, offshoreChanged: rcOff, usOnlyMarked: rcUsOnly, closedMarked: rcClosed, toolsCleaned: rcTools, samples: rcSamples, after: rcLast, done: rcJobs.length < 300, dryRun: !!body.dryRun }) };
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ scanned: rcJobs.length, offshoreChanged: rcOff, usOnlyMarked: rcUsOnly, closedMarked: rcClosed, toolsCleaned: rcTools, postersFound: rcPoster, ratesFound: rcRate, set: body.jobId ? (rcSetOne || {}) : undefined, samples: rcSamples, after: rcLast, done: !!body.jobId || rcJobs.length < 300, dryRun: !!body.dryRun }) };
     }
 
     if (action === 'classifyEngagementBackfill') {

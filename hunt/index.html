@@ -1982,10 +1982,13 @@ async function _viewDetCore(i){
         var ch='';
         var MAX_DISPLAY=20;
         var displayContacts=cd.contacts.slice(0,MAX_DISPLAY);
-        displayContacts.forEach(function(c){
+        window._viewContacts=displayContacts;   // #701
+        displayContacts.forEach(function(c,ci){
           var nameHtml=c.linkedin?'<a href="'+c.linkedin+'" target="_blank" style="color:var(--pri);font-weight:600">'+esc(c.name)+' ↗</a>':'<strong>'+esc(c.name)+'</strong>';
           var emailHtml=(c.email&&c.email!=='N/A')?'<a href="mailto:'+esc(c.email)+'">'+esc(c.email)+'</a>':'';
-          ch+='<div style="padding:.2rem 0;border-bottom:1px solid var(--g1)">'+nameHtml+' — '+esc(c.designation)+(emailHtml?' — '+emailHtml:'')+' <span style="color:var(--g4);font-size:.6rem">('+esc(c.source||'')+')</span></div>';
+          var hasM=c.email&&c.email!=='N/A';
+          var msgLink=CAP.canContacts?'<a href="javascript:void(0)" onclick="contactClient('+ci+')" title="'+(hasM?'Open the client message addressed to '+esc(c.name)+' - review it, then open it in your email program':'No email saved - open the client message addressed to '+esc(c.name)+' to copy into LinkedIn')+'" style="display:inline-block;margin-right:.35rem;padding:0 .3rem;border:1px solid '+(hasM?'#047857':'#0A66C2')+';border-radius:3px;font-size:.6rem;font-weight:600;text-decoration:none;color:'+(hasM?'#047857':'#0A66C2')+'">'+(hasM?'✉ Email':'✉ Msg')+'</a>':'';
+          ch+='<div style="padding:.2rem 0;border-bottom:1px solid var(--g1)">'+msgLink+nameHtml+' — '+esc(c.designation)+(emailHtml?' — '+emailHtml:'')+' <span style="color:var(--g4);font-size:.6rem">('+esc(c.source||'')+')</span></div>';
         });
         if(cd.contacts.length>MAX_DISPLAY){
           ch+='<div style="padding:.3rem;color:#DC2626;font-size:.6rem;font-weight:600;background:#FEF2F2;border-radius:4px;margin-top:.3rem">⚠️ Showing '+MAX_DISPLAY+' of '+cd.contacts.length+' contacts. Use "🗑️ Delete All Contacts" and re-discover to cap at 20.</div>';
@@ -4235,15 +4238,15 @@ async function saveMatchThreshold(){
 // #694/#695: one-off maintenance - re-check saved jobs against the corrected nearshore and tool-name rules (no AI)
 async function recheckJobFacts(){
   var st=document.getElementById('rcStatus'),btn=document.getElementById('rcBtn');
-  if(!confirm('Re-check all saved jobs?\n\n- Postings limited to one country ("remote within the U.S.") are marked not offshoreable.\n- Postings that are W-2 only or closed to third-party firms are marked closed.\n- "Offshore OK" that was based only on the word "nearshore" becomes "unknown".\n- Tool names picked up from inside other words are removed.\n\nNo AI cost. Saved matches for changed jobs will show as stale and be re-scored on the next match run.'))return;
-  btn.disabled=true;var after=null,scanned=0,off=0,usOnly=0,closed=0,tools=0,samples=[];
+  if(!confirm('Re-check all saved jobs?\n\n- Postings limited to one country ("remote within the U.S.") are marked not offshoreable.\n- Postings that are W-2 only or closed to third-party firms are marked closed.\n- "Offshore OK" that was based only on the word "nearshore" becomes "unknown".\n- Tool names picked up from inside other words are removed.\n- A job poster ("Posted By: ...") or hourly rate written only in the description is filled in where missing.\n\nNo AI cost. Saved matches for changed jobs will show as stale and be re-scored on the next match run.'))return;
+  btn.disabled=true;var after=null,scanned=0,off=0,usOnly=0,closed=0,tools=0,posters=0,rates=0,samples=[];
   try{
     for(var guard=0;guard<200;guard++){
       st.textContent='Checking… '+scanned+' jobs so far';
       var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'recheckJobFacts',after:after})});var d=await r.json();
       if(d.error){st.textContent='⚠️ '+d.error;break}
-      scanned+=d.scanned||0;off+=d.offshoreChanged||0;usOnly+=d.usOnlyMarked||0;closed+=d.closedMarked||0;tools+=d.toolsCleaned||0;samples=samples.concat(d.samples||[]).slice(0,5);after=d.after;
-      if(d.done||!d.after){st.textContent='✅ '+scanned+' jobs checked · country-limited: '+usOnly+' · closed to third parties: '+closed+' · nearshore corrected: '+off+' · tools cleaned: '+tools;if(samples.length)st.title=samples.join('\n');break}
+      scanned+=d.scanned||0;off+=d.offshoreChanged||0;usOnly+=d.usOnlyMarked||0;closed+=d.closedMarked||0;tools+=d.toolsCleaned||0;posters+=d.postersFound||0;rates+=d.ratesFound||0;samples=samples.concat(d.samples||[]).slice(0,5);after=d.after;
+      if(d.done||!d.after){st.textContent='✅ '+scanned+' jobs checked · country-limited: '+usOnly+' · closed to third parties: '+closed+' · nearshore corrected: '+off+' · tools cleaned: '+tools+' · posters found in text: '+posters+' · rates found in text: '+rates;if(samples.length)st.title=samples.join('\n');break}
     }
   }catch(e){st.textContent='⚠️ '+e.message}
   btn.disabled=false;
@@ -6346,7 +6349,11 @@ async function _aiDraft(kind,job,profile,fallbackFn){
       d.html=String(d.html||'').replace(/\{\{FirstName\}\}/g,fn);
       d.body=String(d.body||'').replace(/\{\{FirstName\}\}/g,fn);
       window._ctCtx={kind:kind,job:job,profile:profile};
-      _ctModalRich(kind==='client'?'✉️ Contact Client — '+(job.company||''):'✉️ Contact Consultant'+(profile&&profile.name?' — '+profile.name:''),d.subject||'',d.html||'',d.body||'',(profile&&profile.email)||'');return true}
+      var to=kind==='client'?window._ctTo:null;
+      if(to){d.html=ctGreet(d.html);d.body=ctGreet(d.body)}
+      _ctModalRich(kind==='client'?'✉️ Contact Client — '+(job.company||'')+(to?' — '+to.name:''):'✉️ Contact Consultant'+(profile&&profile.name?' — '+profile.name:''),d.subject||'',d.html||'',d.body||'',to?((to.email&&to.email!=='N/A')?to.email:''):((profile&&profile.email)||''));
+      if(to)ctAddLog();
+      return true}
   }catch(e){}
   return false;
 }
@@ -6520,8 +6527,25 @@ async function partnerMarkSent(btn){
     try{var j=window._ctCtx.job;if(j&&(j._id||j.jobId))await authFetch('/.netlify/functions/job-db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'addJobComment',jobId:String(j._id||j.jobId),text:'Partner pitch sent to '+c+(note?' ('+note+')':'')+' via '+ch})})}catch(e){}
   }catch(e){await uiAlert('⚠️ '+e.message);btn.disabled=false}
 }
-async function contactClient(){
+// #701: one-time fee for finding a consultant in the client's own country (same rule as the server)
+function localFeeFor(j){
+  var has=function(v){return v&&String(v).trim()&&!/^(see details|not specified|n\/a)$/i.test(String(v).trim())};
+  var yrs=parseInt(String(j.experience||'').replace(/[^\d]/g,'').slice(0,2))||0,f=500;
+  if(/\b(senior|sr\.?|lead|principal|architect|manager|head|director|staff)\b/i.test(String(j.title||''))||yrs>=8)f+=200;else if(yrs>=5)f+=100;
+  if(has(j.certifications))f+=150;if(has(j.compliance))f+=150;
+  return Math.min(1000,Math.max(500,Math.round(f/50)*50));
+}
+function ctGreet(t){var c=window._ctTo;if(!c||!c.name)return t;var fn=String(c.name).replace(/^(dr|mr|ms|mrs)\.?\s+/i,'').split(/\s+/)[0];return String(t||'').replace(/Hello Hiring Team[^,<\n]*,/,'Hello '+fn+',').replace(/^Hello,/,'Hello '+fn+',')}
+async function ctLogSent(btn){
+  var c=window._ctTo,j=window._currentJobDoc;if(!c||!j)return;btn.disabled=true;
+  try{var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(j._id||j.jobId||''),contactName:c.name,contactTitle:c.designation||'',channel:(c.email&&c.email!=='N/A')?'Email':'LinkedIn',candidate:'',note:'Client message (two options)'})});var d=await r.json();
+    if(d.error){btn.disabled=false;btn.textContent='⚠️ '+d.error;return}
+    btn.textContent='✅ Logged in Client Outreach';try{if(typeof loadJobOutreach==='function')loadJobOutreach(String(j._id||j.jobId||''),j.company)}catch(e){}
+  }catch(e){btn.disabled=false;btn.textContent='⚠️ '+e.message}
+}
+async function contactClient(ci){
   var j=window._currentJobDoc;if(!j){alert('Open a job first');return}
+  if(!window._ctInPlace)window._ctTo=(typeof ci==='number'&&window._viewContacts&&window._viewContacts[ci])||null;   // #701: addressed to one saved contact
   var ld=document.createElement('div');ld.id='ctLoading';ld.style.cssText='position:fixed;bottom:1rem;right:1rem;background:#1F2937;color:#fff;padding:.5rem .9rem;border-radius:6px;font-size:.72rem;z-index:1700';ld.textContent='✉️ Preparing message...';document.body.appendChild(ld);
   var jb=Object.assign({},j,{jobId:String(j._id||j.jobId||'')});
   var ok=await _aiDraft('client',jb,null);
@@ -6533,11 +6557,12 @@ async function contactClient(){
   if(!has(j.salary)&&!has(j.rate))miss.push('the offered rate (per hour, currency'+(isUS?', and C2C/W2 basis':'')+')');
   var wmT=String(j.workMode||'').toLowerCase(),rmT=String(j.remote||'')+' '+String(j.workType||'');   // #686: never pitch India-remote against an explicit hybrid/on-site posting
   if(wmT==='hybrid'||wmT==='onsite'||/^(no|false)\b|on-?site|hybrid/i.test(rmT)){if(!/\b\d\s*days?\b|per week|a week/i.test(j.description||''))miss.push('the expected on-site days per week at '+(j.location||'the client location'))}
-  else if(wmT==='remote'||/remote|yes/i.test(rmT))miss.push('confirmation that remote delivery from India (with agreed working-hours overlap) is acceptable');
-  else miss.push('whether the role is remote, hybrid or on-site');
+  var onsiteT=wmT==='hybrid'||wmT==='onsite'||/^(no|false)\b|on-?site|hybrid/i.test(rmT);
+  var cty=String(j.detectedCountry||j.country||'').trim();if(!cty||/^unknown$/i.test(cty))cty='your country';
+  if(!onsiteT)miss.push('whether remote delivery from India is acceptable, or you need an engineer resident in '+cty);
   if(!/shift|edt|est|overlap|hours/i.test(j.description||''))miss.push('the expected working-hours overlap / shift timings');
   if(!has(j.contractDuration))miss.push('the contract duration and expected start date');
-  var body='Hello,\n\nThank you for sharing the '+(j.title||'requirement')+' requirement. Our understanding:\n\n'
+  var body='Hello,\n\nWe came across your '+(j.title||'requirement')+' requirement. Our understanding:\n\n'
    +'\u2022 Role: '+(j.title||'-')+'\n'
    +'\u2022 Client/Company: '+(j.company||'-')+'\n'
    +(has(j.tools)?'\u2022 Key technologies: '+j.tools+'\n':'')
@@ -6547,9 +6572,20 @@ async function contactClient(){
    +(has(j.compliance)?'\u2022 Compliance: '+j.compliance+'\n':'')
    +'\u2022 Location/Mode: '+(j.location||'-')+'\n'
    +(miss.length?'\nTo propose the right consultants quickly, could you please confirm:\n'+miss.map(function(m,i){return (i+1)+'. '+m.charAt(0).toUpperCase()+m.slice(1)}).join('\n')+'\n':'')
-   +'\nAbout us, briefly: SecVision Technologies is a Pune-based cybersecurity services company led by a Microsoft Certified Cybersecurity Architect Expert (18+ years, 2 US patents), providing certified SOC and cloud-security consultants to clients in the USA and Europe.\n'
+   +'\nWe can help in either of two ways:\n'
+   +(onsiteT?'':'\nOption 1 - Remote consultant from India: a certified, technically screened consultant working remotely from India with agreed overlap to your business hours, engaged on contract through SecVision.\n')
+   +'\n'+(onsiteT?'Consultant':'Option 2 - Consultant')+' based in '+cty+': if you need an engineer resident in '+cty+', we find and technically screen a suitable consultant there and introduce them to you. You engage them directly. Our charge is a one-time fee of USD '+localFeeFor(j)+' for this role, payable only when the consultant you select starts, with no ongoing margin.\n'
+   +'\nAbout us, briefly: SecVision Technologies is a Pune-based cybersecurity services company led by a Microsoft Certified Cybersecurity Architect Expert (18+ years, 2 US patents).\n'
    +'\nWe can share matched consultant profiles as soon as these are confirmed. Beyond this requirement, we would value building a long-term partnership with '+(j.company||'your team')+' — so you have a reliable bench partner for future security staffing needs as well.\n\nBest regards,\nSunil Shilimkar\nBusiness Head, SecVision Technologies LLP\nsunil@secvisiontech.com | www.secvisiontech.com';
-  _ctModal('✉️ Contact Client — '+(j.company||''),'RE: '+(j.title||'Requirement')+' — clarifications to propose the right consultants',body,'');
+  var to=window._ctTo;
+  _ctModal('✉️ Contact Client — '+(j.company||'')+(to?' — '+to.name:''),'RE: '+(j.title||'Requirement')+' — two ways we can help',ctGreet(body),(to&&to.email&&to.email!=='N/A')?to.email:'');
+  ctAddLog();
+}
+function ctAddLog(){   // #701: one click to record the message in Client Outreach (#700)
+  var ov=document.getElementById('ctOverlay'),to=window._ctTo;if(!ov||!to||document.getElementById('ctLogBtn'))return;
+  var row=ov.firstElementChild&&ov.firstElementChild.lastElementChild;if(!row)return;
+  var b=document.createElement('button');b.id='ctLogBtn';b.textContent='✅ Log as sent';b.title='Record this message to '+to.name+' in Client Outreach, with follow-up dates';b.style.cssText='padding:.35rem .8rem;background:#B45309;color:#fff;border:none;border-radius:4px;font-size:.72rem;cursor:pointer;font-weight:600';b.onclick=function(){ctLogSent(b)};row.appendChild(b);
+  if(to.linkedin){var a=document.createElement('a');a.href=to.linkedin;a.target='_blank';a.rel='noopener';a.textContent='Open LinkedIn profile ↗';a.style.cssText='align-self:center;font-size:.68rem;color:#0A66C2';row.appendChild(a)}
 }
 function regionWord(j){var c=String(j.detectedCountry||j.country||'').toLowerCase();if(/united states|usa|canada|mexico/.test(c))return 'North America';if(/australia|new zealand/.test(c))return 'Australia and New Zealand';if(/united kingdom|ireland/.test(c))return 'the UK and Ireland';if(/germany|france|netherlands|belgium|switzerland|sweden|denmark|norway|spain|italy|poland|austria|finland/.test(c))return 'Europe';if(/singapore|malaysia|japan|philippines|hong kong/.test(c))return 'Asia-Pacific';if(/emirates|saudi|qatar/.test(c))return 'the Middle East';if(/india/.test(c))return 'India';return 'North America, Europe and Asia-Pacific'}   // #662
 function jobWorkMode(j){var w=String(j.workMode||'').toLowerCase();if(w==='remote'||w==='hybrid'||w==='onsite')return w;if(/^(yes|true|remote)$/i.test(String(j.remote||'')))return 'remote';if(/hybrid/i.test(j.location||''))return 'hybrid';if(/\bremote\b/i.test(j.location||''))return 'remote';return 'unknown'}
@@ -7784,19 +7820,36 @@ async function enrichJob(i){
     // ---- 3: contacts ----
     show(2,'⏳','checking saved contacts…');
     try{
+      // #701: poster and rate written only in the description text ("Posted By: ...", "$45/hour")
+      try{var rf=await post('job-db',{action:'recheckJobFacts',jobId:String(jobId)});if(rf&&rf.set){['posterFullName','posterEmail','contact','salary'].forEach(function(k){if(rf.set[k])j[k]=rf.set[k]});if(rf.set.posterFullName||rf.set.salary)viewDirty=true}}catch(e){}
+      var ctRaw=String(j.contact||''),ctIsPoster=/\(https?:/.test(ctRaw)||!/[(,]/.test(ctRaw);   // the contact field can also hold a list of saved contacts
+      var posterName=String(j.posterFullName||(ctIsPoster?ctRaw:'')).replace(/\s*\(.*$/,'').trim(),posterUrl=j.posterProfileUrl||(ctRaw.match(/https?:\/\/[^\s)]+/)||[''])[0];
+      if(/^(n\/a|see details|not specified)$/i.test(posterName))posterName='';
+      var pk=ejKey(posterName);
+      var ejPoster=async function(base){   // one lookup for the job poster; saved even when no email is found
+        var ed={};if(!j.posterEmail){try{ed=await post('apollo',{action:'matchPerson',name:posterName,company:j.company,personId:(base&&base.id)||'',domain:domain,linkedinUrl:posterUrl||(base&&base.linkedin)||''})}catch(e){}}
+        return {name:(ed.found&&ed.name)||posterName,designation:(ed.found&&ed.designation)||(base&&base.designation)||'Job poster',email:j.posterEmail||(ed.found&&ed.email)||'N/A',linkedin:(ed.found&&ed.linkedin)||posterUrl||(base&&base.linkedin)||'',source:j.posterEmail?'Job poster / posting text':'Job poster / Apollo.io',_credit:j.posterEmail?0:1};
+      };
       var ex=await post('job-db',{action:'getContacts',company:j.company});
       var saved=ex.contacts||[],hasMail=function(c){return c.email&&c.email!=='N/A'};
       var savedMail={};saved.forEach(function(c){if(hasMail(c))savedMail[ejKey(c.name)]=1});
       var mailCount=Object.keys(savedMail).length;
-      if(mailCount>=EJ.contactsMin){show(2,'✅',mailCount+' contacts with email already saved - no credits used')}
+      var posterSaved=!posterName||saved.some(function(c){return ejKey(c.name)===pk});
+      if(mailCount>=EJ.contactsMin){
+        if(posterSaved)show(2,'✅',mailCount+' contacts with email already saved - no credits used');
+        else{   // #701: enough contacts are saved but the person who posted the job is not among them
+          show(2,'⏳','looking up the job poster: '+esc(posterName));
+          var pc=await ejPoster(null),pcr=pc._credit;delete pc._credit;
+          var svp=await post('job-db',{action:'saveContacts',company:j.company,contacts:[pc]});
+          show(2,svp.message?'⚠️':'✅',svp.message?esc(svp.message):mailCount+' contacts with email already saved · job poster '+esc(pc.name)+' added'+(pc.email!=='N/A'?' with email':' (no email found)')+' · '+pcr+' Apollo credit'+(pcr===1?'':'s')+' used');
+          viewDirty=true;
+        }
+      }
       else{
         var sp=await post('apollo',{action:'searchPeople',company:j.company,domain:domain});
         var people=(sp.people||[]).filter(function(p){return p.name});
         if(sp.domain&&!domain)domain=sp.domain;
         // job poster first, then by seniority
-        var posterName=String(j.posterFullName||j.contact||'').replace(/\s*\(.*$/,'').trim(),posterUrl=j.posterProfileUrl||(String(j.contact||'').match(/https?:\/\/[^\s)]+/)||[''])[0];
-        if(/^(n\/a|see details|not specified)$/i.test(posterName))posterName='';
-        var pk=ejKey(posterName);
         people.forEach(function(p){p._rank=ejSeniority(p.designation)});
         people.sort(function(a,b){return a._rank-b._rank});
         if(posterName){
@@ -7809,6 +7862,7 @@ async function enrichJob(i){
           var p=people[x];if(savedMail[ejKey(p.name)])continue;
           used++;show(2,'⏳','email lookup '+used+'/'+EJ.reveals+': '+esc(p.name)+(p._poster?' (job poster)':'')+' - '+found.length+' with email so far');
           try{
+            if(p._poster&&j.posterEmail){used--;found.push({name:p.name,designation:p.designation||'Job poster',email:j.posterEmail,linkedin:p.linkedin||'',source:'Job poster / posting text'});continue}
             var ed=await post('apollo',{action:'matchPerson',name:p.name,company:j.company,personId:p.id||'',domain:domain,linkedinUrl:p._poster?(p.linkedin||''):''});
             var c={name:(ed.found&&ed.name)||p.name,designation:(ed.found&&ed.designation)||p.designation||'N/A',email:(ed.found&&ed.email)||'N/A',linkedin:(ed.found&&ed.linkedin)||p.linkedin||'',source:p._poster?'Job poster / Apollo.io':'Apollo.io'};
             (c.email!=='N/A'?found:noMail).push(c);
@@ -7819,6 +7873,7 @@ async function enrichJob(i){
         var toSave=found.slice(0,EJ.contactsMax);
         var need=EJ.contactsMin-mailCount-toSave.length;
         if(need>0)toSave=toSave.concat(noMail.slice(0,need));
+        var pNo=noMail.filter(function(c){return /poster/i.test(c.source)})[0];if(pNo&&toSave.indexOf(pNo)<0)toSave.push(pNo);   // #701: keep the poster even without an email
         if(toSave.length){
           var sv=await post('job-db',{action:'saveContacts',company:j.company,contacts:toSave});
           if(sv.message){show(2,'⚠️',esc(sv.message))}
