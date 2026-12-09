@@ -6361,8 +6361,14 @@ async function ctSendNow(btn){
     var after=window._ctAfterSend;window._ctAfterSend=null;
     try{
       if(after)await after(to);
-      else if(window._ctCtx&&window._ctCtx.kind==='client'&&window._ctTo){var lb=document.getElementById('ctLogBtn');if(lb&&!lb.disabled){window._ctTo.email=to;await ctLogSent(lb)}}
-      else if(window._ctCtx&&window._ctCtx.kind==='client')say('Sent to '+to+' from '+from+'. Not logged in Client Outreach, because no contact was selected - log it on the job under Client Outreach.','#B45309');
+      else if(window._ctCtx&&window._ctCtx.kind==='client'&&window._ctTo){var lb=document.getElementById('ctLogBtn');if(lb&&!lb.disabled){window._ctTo.email=to;await ctLogSent(lb);if(/Logged/.test(lb.textContent))say('Sent to '+to+' from '+from+'. Logged in Client Outreach for '+window._ctTo.name+'.','#047857');else say('Sent to '+to+', but not logged in Client Outreach: '+lb.textContent.replace(/^⚠️\s*/,''),'#B45309')}}
+      else if(window._ctCtx&&window._ctCtx.kind==='client'){   // #704: sent from the Contact Client button with no contact selected - log it against the recipient
+        var jd=window._currentJobDoc||{},kc=(window._viewContacts||[]).filter(function(c){return String(c.email||'').toLowerCase()===to.toLowerCase()})[0];
+        var lr=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(jd._id||jd.jobId||''),contactName:kc?kc.name:to,contactTitle:kc?(kc.designation||''):'',contactEmail:to,channel:'Email',candidate:'',note:'Client message sent from the app'})});var ld=await lr.json();
+        if(ld.error)throw new Error(ld.error);
+        say('Sent to '+to+' from '+from+'. Logged in Client Outreach'+(kc?' for '+kc.name:'')+'.','#047857');
+        try{loadJobOutreach(String(jd._id||jd.jobId||''),jd.company)}catch(x){}
+      }
     }catch(e2){say('Sent to '+to+', but it could not be logged in Client Outreach: '+e2.message,'#B45309')}
   }catch(e){
     btn.disabled=false;btn.textContent='📨 Send now';
