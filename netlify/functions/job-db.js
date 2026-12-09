@@ -1902,7 +1902,7 @@ exports.handler = async (event) => {
       var loAt = body.sentAt ? new Date(body.sentAt) : new Date(); if (isNaN(loAt.getTime())) loAt = new Date();
       var loDup = (loDoc.outreach || []).some(function (o) { return String(o.contactName || '').toLowerCase() === loName.toLowerCase() && o.status === 'sent'; });
       if (loDup) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: loName + ' already has an open outreach on this job - log a follow-up on that row instead' }) };
-      var loEntry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), contactName: loName, contactTitle: String(body.contactTitle || '').slice(0, 120),
+      var loEntry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), contactName: loName, contactTitle: String(body.contactTitle || '').slice(0, 120), contactEmail: /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(body.contactEmail || '').trim()) ? String(body.contactEmail).trim().slice(0, 160) : '',
         channel: loChan, candidate: String(body.candidate || '').trim().slice(0, 120), note: String(body.note || '').trim().slice(0, 500), status: 'sent',
         touches: [{ at: loAt, by: authUser.email, channel: loChan }], nextDue: outNextDue(1, loAt), createdAt: new Date(), createdBy: authUser.email };
       var loSet = { lastActivityAt: new Date() };
@@ -1946,7 +1946,7 @@ exports.handler = async (event) => {
           obT.contacts++; obT.messages += t.length;
           if (first && first >= obDayStart) obT.today++;
           if (first && obNow - first < 7 * 86400000) obT.last7++;
-          var row = { jobId: String(j._id), title: j.titleClean || j.title || '', company: j.company || '', country: j.detectedCountry || '', id: o.id, contactName: o.contactName, contactTitle: o.contactTitle || '', channel: o.channel, candidate: o.candidate || '', touches: t.length, lastAt: last, nextDue: o.nextDue || null, by: o.createdBy || '', note: o.note || '' };
+          var row = { jobId: String(j._id), title: j.titleClean || j.title || '', company: j.company || '', country: j.detectedCountry || '', id: o.id, contactName: o.contactName, contactTitle: o.contactTitle || '', contactEmail: o.contactEmail || '', channel: o.channel, candidate: o.candidate || '', touches: t.length, lastAt: last, nextDue: o.nextDue || null, by: o.createdBy || '', note: o.note || '' };
           if (o.status === 'replied') { obT.replied++; row.repliedAt = o.repliedAt || null; obReplies.push(row); }
           else if (o.status === 'not_interested') obT.notInterested++;
           else if (o.status === 'bounced') obT.bounced++;

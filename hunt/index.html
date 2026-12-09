@@ -3560,7 +3560,7 @@ var OB_BTN='padding:.1rem .4rem;border:1px solid var(--g2);background:#fff;borde
 function obActions(jobId,o,max){
   var a="'"+esc(jobId)+"','"+esc(o.id)+"'",h='';
   if(o.status==='sent'){
-    if((o.touches&&o.touches.length!=null?o.touches.length:o.touches)<max)h+='<button style="'+OB_BTN+'" onclick="obUpdate('+a+',\'followup\')" title="I sent the next message of the sequence">+ Follow-up sent</button> ';
+    if((o.touches&&o.touches.length!=null?o.touches.length:o.touches)<max)h+=(window._obReg[o.id]?'<button style="'+OB_BTN+';color:#B91C1C;border-color:#FCA5A5" onclick="obFollowDraft(\''+esc(o.id)+'\')" title="Open the next follow-up message for this contact - review it, then send it from the app or copy it for LinkedIn">✉ Draft follow-up</button> ':'')+'<button style="'+OB_BTN+'" onclick="obUpdate('+a+',\'followup\')" title="I sent the next message of the sequence">+ Follow-up sent</button> ';
     h+='<button style="'+OB_BTN+';color:#047857" onclick="obUpdate('+a+',\'replied\')">Replied</button> <button style="'+OB_BTN+'" onclick="obUpdate('+a+',\'not_interested\')">Declined</button> <button style="'+OB_BTN+'" onclick="obUpdate('+a+',\'bounced\')">Bounced</button>';
   }else h+='<button style="'+OB_BTN+'" onclick="obUpdate('+a+',\'reopen\')">Reopen</button>';
   return h;
@@ -3592,7 +3592,8 @@ async function loadJobOutreach(jid,company){
     else{
       h+='<div style="overflow-x:auto;margin-bottom:.45rem"><table class="dash-table" style="font-size:.62rem;width:100%"><thead><tr><th>Contact</th><th>Channel</th><th>Candidate offered</th><th>Messages sent</th><th>Status</th><th>Next follow-up</th><th>Note</th>'+(ro?'':'<th>Action</th>')+'</tr></thead><tbody>';
       list.slice().reverse().forEach(function(o){
-        var t=o.touches||[];
+        var t=o.touches||[],cj=window._currentJobDoc||{};
+        window._obReg[o.id]={jobId:jid,contactName:o.contactName,contactEmail:o.contactEmail||'',candidate:o.candidate||'',touches:t.length,title:cj.titleClean||cj.title||'',company:cj.company||company||'',country:cj.detectedCountry||''};
         h+='<tr><td><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?'<br><span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td>'
           +'<td>'+t.length+' of '+max+'<br><span style="color:var(--g4)">'+t.map(function(x){return fmtDate(x.at)}).join(', ')+'</span></td><td>'+obPill(o.status)+'</td>'
           +'<td>'+(o.status==='sent'?(o.nextDue?obDueTxt(o.nextDue):'<span style="color:var(--g4)">sequence finished</span>'):'')+'</td><td style="max-width:14rem;white-space:normal">'+esc(o.note||'')+'</td>'
@@ -3618,7 +3619,7 @@ async function joLog(){
   var name=(document.getElementById('joContact').value||'').trim();if(!name){alert('Enter the contact name.');return}
   var c=(window._joContacts||[]).filter(function(x){return String(x.name||'').toLowerCase()===name.toLowerCase()})[0];
   try{
-    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:_joJobId,contactName:name,contactTitle:c?(c.designation||''):'',channel:document.getElementById('joChannel').value,candidate:document.getElementById('joCandidate').value,note:document.getElementById('joNote').value})});
+    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:_joJobId,contactName:name,contactTitle:c?(c.designation||''):'',contactEmail:(c&&c.email&&c.email!=='N/A')?c.email:'',channel:document.getElementById('joChannel').value,candidate:document.getElementById('joCandidate').value,note:document.getElementById('joNote').value})});
     var d=await r.json();if(d.error){alert(d.error);return}
     viewDirty=true;loadJobOutreach(_joJobId,_joCompany);if(document.getElementById('obTable'))loadOutreachBoard();
   }catch(e){alert(e.message)}
@@ -3638,6 +3639,7 @@ async function loadOutreachBoard(){
     else{
       h+='<div style="overflow-x:auto"><table class="dash-table" style="font-size:.62rem;width:100%"><thead><tr><th>Due</th><th>Job</th><th>Client</th><th>Contact</th><th>Channel</th><th>Candidate offered</th><th>Sent so far</th><th>Action</th></tr></thead><tbody>';
       due.forEach(function(o){
+        window._obReg[o.id]={jobId:o.jobId,contactName:o.contactName,contactEmail:o.contactEmail||'',candidate:o.candidate||'',touches:o.touches,title:o.title,company:o.company,country:o.country||''};
         h+='<tr><td style="white-space:nowrap">'+obDueTxt(o.nextDue)+'</td><td><a href="#" onclick="viewContractJob(\''+esc(o.jobId)+'\');return false">'+esc(o.title)+'</a></td><td>'+esc(o.company)+'</td><td><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?' <span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td><td>'+o.touches+' of '+max+', last '+(o.lastAt?fmtDate(o.lastAt):'')+'</td><td style="white-space:nowrap">'+obActions(o.jobId,{id:o.id,status:'sent',touches:o.touches},max)+'</td></tr>';
       });
       h+='</tbody></table></div>';
@@ -6324,7 +6326,72 @@ async function saveDemand(){
   }catch(e){st.textContent='⚠️ '+e.message;go.disabled=false}
 }
 // ===== #550 outreach drafts: client (job popup) + consultant (match rows) =====
+// ===== #703 Send the drafted email from the signed-in Microsoft 365 mailbox =====
+// The draft window gets a "To" field and a Send now button. Nothing is sent without that click and a confirmation.
+function ctSendRow(mailto){
+  var IN='font-size:.72rem;padding:.3rem .45rem;border:1px solid var(--g100);border-radius:4px';
+  return '<div style="display:flex;gap:.4rem;align-items:center;margin-bottom:.4rem;flex-wrap:wrap"><span style="font-size:.68rem;color:var(--g5)">To</span>'
+    +'<input id="ctTo" type="email" value="'+esc(mailto||'')+'" placeholder="recipient email address" style="'+IN+';flex:1;min-width:14rem">'
+    +'<button id="ctSendBtn" onclick="ctSendNow(this)" title="Send this email now from '+esc((curUser&&curUser.username)||'your mailbox')+'. A copy is kept in your Sent Items." style="padding:.32rem .8rem;background:#B91C1C;color:#fff;border:none;border-radius:4px;font-size:.72rem;cursor:pointer;font-weight:600">📨 Send now</button>'
+    +'<span id="ctSendMsg" style="font-size:.64rem;color:var(--g5);flex-basis:100%"></span></div>';
+}
+async function graphMailToken(){
+  var rq={scopes:['Mail.Send'],account:curUser};
+  try{return (await msal_.acquireTokenSilent(rq)).accessToken}
+  catch(e){return (await msal_.acquireTokenPopup({scopes:['Mail.Send'],account:curUser})).accessToken}   // first use: Microsoft asks for permission to send mail
+}
+async function ctSendNow(btn){
+  var msg=document.getElementById('ctSendMsg'),say=function(t,c){if(msg){msg.textContent=t;msg.style.color=c||'var(--g5)'}};
+  var to=(document.getElementById('ctTo').value||'').trim(),subj=(document.getElementById('ctSubj').value||'').trim();
+  if(!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(to)){say('Enter one valid recipient email address.','#B91C1C');return}
+  if(!subj){say('Enter a subject.','#B91C1C');return}
+  var pv=document.getElementById('ctPreview'),ta=document.getElementById('ctBody'),html;
+  if(pv)html=pv.innerHTML;
+  else html='<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;white-space:pre-wrap">'+esc(ta?ta.value:'')+'</div>';
+  if(/\[[^\]\n]{2,40}\]|\{\{[^}]+\}\}/.test(pv?pv.innerText:(ta?ta.value:''))&&!confirm('The message still seems to contain a placeholder in brackets.\n\nSend anyway?'))return;
+  var from=(curUser&&curUser.username)||'your mailbox';
+  if(!confirm('Send this email now?\n\nFrom: '+from+'\nTo: '+to+'\nSubject: '+subj))return;
+  btn.disabled=true;btn.textContent='⏳ Sending…';say('');
+  try{
+    var tok=await graphMailToken();
+    var r=await fetch('https://graph.microsoft.com/v1.0/me/sendMail',{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json'},
+      body:JSON.stringify({message:{subject:subj,body:{contentType:'HTML',content:html},toRecipients:[{emailAddress:{address:to}}]},saveToSentItems:true})});
+    if(r.status!==202&&!r.ok){var ej={};try{ej=await r.json()}catch(x){}throw new Error((ej.error&&ej.error.message)||('Microsoft 365 returned '+r.status))}
+    btn.textContent='✅ Sent';say('Sent to '+to+' from '+from+'. A copy is in your Sent Items.','#047857');
+    var after=window._ctAfterSend;window._ctAfterSend=null;
+    try{
+      if(after)await after(to);
+      else if(window._ctCtx&&window._ctCtx.kind==='client'&&window._ctTo){var lb=document.getElementById('ctLogBtn');if(lb&&!lb.disabled){window._ctTo.email=to;await ctLogSent(lb)}}
+      else if(window._ctCtx&&window._ctCtx.kind==='client')say('Sent to '+to+' from '+from+'. Not logged in Client Outreach, because no contact was selected - log it on the job under Client Outreach.','#B45309');
+    }catch(e2){say('Sent to '+to+', but it could not be logged in Client Outreach: '+e2.message,'#B45309')}
+  }catch(e){
+    btn.disabled=false;btn.textContent='📨 Send now';
+    var m=String(e&&e.message||e);
+    if(/popup|interaction|consent|AADSTS65001/i.test(m))m='Microsoft needs your permission to send mail from this app. Allow pop-ups for this site and click Send now again. ('+m.slice(0,120)+')';
+    say('Not sent: '+m,'#B91C1C');
+  }
+}
+// Follow-up drafts for a logged client contact (second and last message of the sequence)
+window._obReg={};
+function obFollowDraft(id){
+  var o=window._obReg[id];if(!o)return;
+  var n=(o.touches||1)+1,fn=String(o.contactName||'').replace(/^(dr|mr|ms|mrs)\.?\s+/i,'').split(/\s+/)[0]||'there';
+  var cty=o.country&&!/^unknown$/i.test(o.country)?o.country:'your country';
+  var sig='\n\nBest regards,\n'+((curUser&&curUser.name)||'Sunil Shilimkar')+'\nSecVision Technologies LLP | Pune | India\n'+((curUser&&curUser.username)||'sunil@secvisiontech.com')+' | secvisiontech.com';
+  var body=n===2
+    ?'Hello '+fn+',\n\nFollowing up on my note about your '+o.title+' requirement.\n\n'+(o.candidate?'We have a consultant in view for it ('+o.candidate+'). ':'')+'We can help in whichever way suits you: a screened consultant working remotely with overlap to your business hours, or a consultant resident in '+cty+' whom we find and screen for a one-time fee.\n\nA one-line reply on which of the two fits would be enough for me to send a blind profile.'+sig
+    :'Hello '+fn+',\n\nA last note on your '+o.title+' requirement.\n\nIf the role is filled or this is not a fit, no reply is needed. If it is still open, I can send a blind profile within one business day.'+sig;
+  window._ctCtx={kind:'followup'};window._ctTo=null;
+  _ctModal('✉️ Follow-up '+n+' of 3 — '+(o.company||'')+' — '+(o.contactName||''),'Re: '+o.title+(o.company?' ('+o.company+')':''),body,o.contactEmail||'');
+  window._ctAfterSend=async function(){
+    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'updateOutreach',jobId:o.jobId,id:id,op:'followup'})});var d=await r.json();if(d.error)throw new Error(d.error);
+    var sm=document.getElementById('ctSendMsg');if(sm)sm.textContent+=' Logged as follow-up '+n+' of 3.';
+    if(_joJobId===o.jobId&&document.getElementById('jobOutreachBox'))loadJobOutreach(_joJobId,_joCompany);
+    if(document.getElementById('obTable'))loadOutreachBoard();
+  };
+}
 function _ctModal(title,subject,bodyText,mailto){
+  window._ctAfterSend=null;
   var ex0=document.getElementById('ctOverlay');
   if(window._ctInPlace&&ex0){var sj0=document.getElementById('ctSubj'),pv0=document.getElementById('ctPreview');if(sj0)sj0.value=subject||'';if(pv0)pv0.innerHTML='<pre style="white-space:pre-wrap;font-family:inherit">'+String(bodyText).replace(/</g,'&lt;')+'</pre>';window._ctPlain=bodyText;var rb0=ex0.querySelector('button[title^="Discard"]');if(rb0){rb0.disabled=false;rb0.textContent='♻️ Regenerate'}return}
   if(ex0)ex0.remove();
@@ -6333,6 +6400,7 @@ function _ctModal(title,subject,bodyText,mailto){
    +'<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:.9rem;color:var(--pri)">'+title+'</b><button onclick="document.getElementById(\'ctOverlay\').remove()" style="background:none;border:none;font-size:1rem;cursor:pointer">×</button></div>'
    +'<div style="font-size:.62rem;color:var(--g5);margin:.25rem 0 .4rem">Review and edit, then send by email or copy for a LinkedIn message.</div>'
    +'<input id="ctSubj" value="'+subject.replace(/"/g,'&quot;')+'" style="width:100%;padding:.35rem .45rem;font-size:.72rem;border:1px solid var(--g100);border-radius:4px;margin-bottom:.4rem">'
+   +ctSendRow(mailto)
    +'<textarea id="ctBody" style="width:100%;height:300px;font-size:.7rem;border:1px solid var(--g100);border-radius:4px;padding:.5rem">'+bodyText.replace(/</g,'&lt;')+'</textarea>'
    +'<div style="display:flex;gap:.5rem;margin-top:.5rem">'
    +(mailto?'<button onclick="var s=document.getElementById(\'ctSubj\').value,b=document.getElementById(\'ctBody\').value;window.location.href=\'mailto:'+mailto+'?subject=\'+encodeURIComponent(s)+\'&body=\'+encodeURIComponent(b)" style="padding:.35rem .8rem;background:#047857;color:#fff;border:none;border-radius:4px;font-size:.72rem;cursor:pointer;font-weight:600">📧 Open in Email</button>':'')
@@ -6359,7 +6427,7 @@ async function _aiDraft(kind,job,profile,fallbackFn){
   return false;
 }
 function _ctModalRich(title,subject,html,plain,mailto){
-  window._ctHtml=html;window._ctPlain=plain;
+  window._ctHtml=html;window._ctPlain=plain;window._ctAfterSend=null;
   var ex=document.getElementById('ctOverlay');
   if(window._ctInPlace&&ex){   // #655
     var sj=document.getElementById('ctSubj'),pv=document.getElementById('ctPreview');
@@ -6373,6 +6441,7 @@ function _ctModalRich(title,subject,html,plain,mailto){
   ov.innerHTML='<div style="background:#fff;border-radius:10px;width:720px;max-width:96%;max-height:90vh;overflow:auto;padding:1rem">'
    +'<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:.9rem;color:var(--pri)">'+title+'</b><button onclick="document.getElementById(\'ctOverlay\').remove()" style="background:none;border:none;font-size:1rem;cursor:pointer">×</button></div>'
    +'<input id="ctSubj" value="'+String(subject).replace(/"/g,'&quot;')+'" style="width:100%;padding:.35rem .45rem;font-size:.72rem;border:1px solid var(--g100);border-radius:4px;margin-bottom:.4rem">'
+   +ctSendRow(mailto)
    +'<div id="ctPreview" contenteditable="true" style="border:1px solid var(--g100);border-radius:6px;padding:.6rem;max-height:52vh;overflow:auto;font-size:.72rem">'+(html||('<pre style="white-space:pre-wrap;font-family:inherit">'+String(plain).replace(/</g,'&lt;')+'</pre>'))+'</div>'
    +'<div style="display:flex;gap:.5rem;margin-top:.5rem;flex-wrap:wrap">'
    +'<button onclick="ctRegenerate(this)" title="Discard the stored draft and generate a fresh one with AI" style="padding:.35rem .8rem;background:#7C3AED;color:#fff;border:none;border-radius:4px;font-size:.72rem;cursor:pointer;font-weight:600">♻️ Regenerate</button>'
@@ -6539,7 +6608,7 @@ function localFeeFor(j){
 function ctGreet(t){var c=window._ctTo;if(!c||!c.name)return t;var fn=String(c.name).replace(/^(dr|mr|ms|mrs)\.?\s+/i,'').split(/\s+/)[0];return String(t||'').replace(/Hello Hiring Team[^,<\n]*,/,'Hello '+fn+',').replace(/^Hello,/,'Hello '+fn+',')}
 async function ctLogSent(btn){
   var c=window._ctTo,j=window._currentJobDoc;if(!c||!j)return;btn.disabled=true;
-  try{var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(j._id||j.jobId||''),contactName:c.name,contactTitle:c.designation||'',channel:(c.email&&c.email!=='N/A')?'Email':'LinkedIn',candidate:'',note:'Client message (two options)'})});var d=await r.json();
+  try{var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(j._id||j.jobId||''),contactName:c.name,contactTitle:c.designation||'',contactEmail:(c.email&&c.email!=='N/A')?c.email:'',channel:(c.email&&c.email!=='N/A')?'Email':'LinkedIn',candidate:'',note:'Client message (two options)'})});var d=await r.json();
     if(d.error){btn.disabled=false;btn.textContent='⚠️ '+d.error;return}
     btn.textContent='✅ Logged in Client Outreach';try{if(typeof loadJobOutreach==='function')loadJobOutreach(String(j._id||j.jobId||''),j.company)}catch(e){}
   }catch(e){btn.disabled=false;btn.textContent='⚠️ '+e.message}
