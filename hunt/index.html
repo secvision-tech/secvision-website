@@ -3594,10 +3594,10 @@ async function loadJobOutreach(jid,company){
       list.slice().reverse().forEach(function(o){
         var t=o.touches||[],cj=window._currentJobDoc||{};
         window._obReg[o.id]={jobId:jid,contactName:o.contactName,contactEmail:o.contactEmail||'',candidate:o.candidate||'',touches:t.length,title:cj.titleClean||cj.title||'',company:cj.company||company||'',country:cj.detectedCountry||''};
-        h+='<tr><td><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?'<br><span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td>'
+        h+='<tr><td style="white-space:normal;word-break:break-word;max-width:11rem"><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?'<br><span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td>'
           +'<td>'+t.length+' of '+max+' <a href="#" onclick="obViewMsgs(\''+esc(jid)+'\',\''+esc(o.id)+'\');return false" title="Show the messages sent to this contact">👁 View</a><br><span style="color:var(--g4)">'+t.map(function(x){return fmtDate(x.at)}).join(', ')+'</span></td><td>'+obPill(o.status)+'</td>'
-          +'<td>'+(o.status==='sent'?(o.nextDue?obDueTxt(o.nextDue):'<span style="color:var(--g4)">sequence finished</span>'):'')+'</td><td style="max-width:14rem;white-space:normal">'+esc(o.note||'')+'</td>'
-          +(ro?'':'<td style="white-space:nowrap">'+obActions(jid,o,max)+' <button style="'+OB_BTN+';color:#DC2626;border-color:#FCA5A5" onclick="obUpdate(\''+esc(jid)+'\',\''+esc(o.id)+'\',\'delete\')" title="Remove this entry">✕</button></td>')+'</tr>';
+          +'<td>'+(o.status==='sent'?(o.nextDue?obDueTxt(o.nextDue):'<span style="color:var(--g4)">sequence finished</span>'):'')+'</td><td style="max-width:10rem;white-space:normal">'+esc(o.note||'')+'</td>'
+          +(ro?'':'<td style="white-space:normal;min-width:13rem"><div style="display:flex;flex-wrap:wrap;gap:.2rem">'+obActions(jid,o,max)+' <button style="'+OB_BTN+';color:#DC2626;border-color:#FCA5A5" onclick="obUpdate(\''+esc(jid)+'\',\''+esc(o.id)+'\',\'delete\')" title="Remove this entry">✕ Remove</button></div></td>')+'</tr>';
       });
       h+='</tbody></table></div>';
     }
@@ -3640,7 +3640,7 @@ async function loadOutreachBoard(){
       h+='<div style="overflow-x:auto"><table class="dash-table" style="font-size:.62rem;width:100%"><thead><tr><th>Due</th><th>Job</th><th>Client</th><th>Contact</th><th>Channel</th><th>Candidate offered</th><th>Sent so far</th><th>Action</th></tr></thead><tbody>';
       due.forEach(function(o){
         window._obReg[o.id]={jobId:o.jobId,contactName:o.contactName,contactEmail:o.contactEmail||'',candidate:o.candidate||'',touches:o.touches,title:o.title,company:o.company,country:o.country||''};
-        h+='<tr><td style="white-space:nowrap">'+obDueTxt(o.nextDue)+'</td><td><a href="#" onclick="viewContractJob(\''+esc(o.jobId)+'\');return false">'+esc(o.title)+'</a></td><td>'+esc(o.company)+'</td><td><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?' <span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td><td>'+o.touches+' of '+max+', last '+(o.lastAt?fmtDate(o.lastAt):'')+' <a href="#" onclick="obViewMsgs(\''+esc(o.jobId)+'\',\''+esc(o.id)+'\');return false" title="Show the messages sent to this contact">👁 View</a></td><td style="white-space:nowrap">'+obActions(o.jobId,{id:o.id,status:'sent',touches:o.touches},max)+'</td></tr>';
+        h+='<tr><td style="white-space:nowrap">'+obDueTxt(o.nextDue)+'</td><td><a href="#" onclick="viewContractJob(\''+esc(o.jobId)+'\');return false">'+esc(o.title)+'</a></td><td>'+esc(o.company)+'</td><td><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?' <span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td><td>'+o.touches+' of '+max+', last '+(o.lastAt?fmtDate(o.lastAt):'')+' <a href="#" onclick="obViewMsgs(\''+esc(o.jobId)+'\',\''+esc(o.id)+'\');return false" title="Show the messages sent to this contact">👁 View</a></td><td style="white-space:normal;min-width:13rem"><div style="display:flex;flex-wrap:wrap;gap:.2rem">'+obActions(o.jobId,{id:o.id,status:'sent',touches:o.touches},max)+'</div></td></tr>';
       });
       h+='</tbody></table></div>';
     }
