@@ -1894,7 +1894,7 @@ exports.handler = async (event) => {
       return { statusCode: 200, headers: hdrs, body: JSON.stringify({ outreach: goDoc.outreach || [], maxTouches: OUT_GAP_DAYS.length + 1 }) };
     }
     // #705: keep the text of each message with its log entry (subject + plain text)
-    var outMsg = function (b) { var m = {}; var sj = String(b.subject || '').trim().slice(0, 300), tx = String(b.message || '').trim().slice(0, 8000); if (sj) m.subject = sj; if (tx) m.message = tx; if (b.to) m.to = String(b.to).trim().slice(0, 160); return m; };
+    var outMsg = function (b) { var m = {}; var sj = String(b.subject || '').trim().slice(0, 300), tx = String(b.message || '').trim().slice(0, 8000); if (sj) m.subject = sj; if (tx) m.message = tx; if (b.to) m.to = String(b.to).trim().slice(0, 400); if (b.cc) m.cc = String(b.cc).trim().slice(0, 400); return m; };
     if (action === 'logOutreach') {
       var loDoc = await findJobDoc(body.jobId);
       if (!loDoc) return { statusCode: 404, headers: hdrs, body: JSON.stringify({ error: 'Job not found' }) };

@@ -6331,7 +6331,8 @@ async function saveDemand(){
 function ctSendRow(mailto){
   var IN='font-size:.72rem;padding:.3rem .45rem;border:1px solid var(--g100);border-radius:4px';
   return '<div style="display:flex;gap:.4rem;align-items:center;margin-bottom:.4rem;flex-wrap:wrap"><span style="font-size:.68rem;color:var(--g5)">To</span>'
-    +'<input id="ctTo" type="email" value="'+esc(mailto||'')+'" placeholder="recipient email address" style="'+IN+';flex:1;min-width:14rem">'
+    +'<input id="ctTo" type="text" value="'+esc(mailto||'')+'" placeholder="recipient email - several addresses separated by commas" title="One or more addresses, separated by commas" style="'+IN+';flex:2;min-width:14rem">'
+    +'<span style="font-size:.68rem;color:var(--g5)">Cc</span><input id="ctCc" type="text" placeholder="optional" title="Optional copy recipients, separated by commas" style="'+IN+';flex:1;min-width:9rem">'
     +'<button id="ctSendBtn" onclick="ctSendNow(this)" title="Send this email now from '+esc((curUser&&curUser.username)||'your mailbox')+'. A copy is kept in your Sent Items." style="padding:.32rem .8rem;background:#B91C1C;color:#fff;border:none;border-radius:4px;font-size:.72rem;cursor:pointer;font-weight:600">📨 Send now</button>'
     +'<span id="ctSendMsg" style="font-size:.64rem;color:var(--g5);flex-basis:100%"></span></div>';
 }
@@ -6342,29 +6343,35 @@ async function graphMailToken(){
 }
 async function ctSendNow(btn){
   var msg=document.getElementById('ctSendMsg'),say=function(t,c){if(msg){msg.textContent=t;msg.style.color=c||'var(--g5)'}};
-  var to=(document.getElementById('ctTo').value||'').trim(),subj=(document.getElementById('ctSubj').value||'').trim();
-  if(!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(to)){say('Enter one valid recipient email address.','#B91C1C');return}
+  var subj=(document.getElementById('ctSubj').value||'').trim();
+  var split=function(v){return String(v||'').split(/[,;\s]+/).map(function(x){return x.trim()}).filter(Boolean)},okA=function(x){return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(x)};
+  var toL=split(document.getElementById('ctTo').value),ccEl=document.getElementById('ctCc'),ccL=split(ccEl?ccEl.value:'');
+  var bad=toL.concat(ccL).filter(function(x){return !okA(x)});
+  if(!toL.length){say('Enter at least one recipient email address.','#B91C1C');return}
+  if(bad.length){say('Not a valid email address: '+bad.join(', '),'#B91C1C');return}
+  if(toL.length+ccL.length>10){say('At most 10 recipients in one email.','#B91C1C');return}
+  var to=toL.join(', '),to1=toL[0],rc=function(l){return l.map(function(a){return {emailAddress:{address:a}}})};
   if(!subj){say('Enter a subject.','#B91C1C');return}
   var pv=document.getElementById('ctPreview'),ta=document.getElementById('ctBody'),html;
   if(pv)html=pv.innerHTML;
   else html='<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;white-space:pre-wrap">'+esc(ta?ta.value:'')+'</div>';
   if(/\[[^\]\n]{2,40}\]|\{\{[^}]+\}\}/.test(pv?pv.innerText:(ta?ta.value:''))&&!confirm('The message still seems to contain a placeholder in brackets.\n\nSend anyway?'))return;
   var from=(curUser&&curUser.username)||'your mailbox';
-  if(!confirm('Send this email now?\n\nFrom: '+from+'\nTo: '+to+'\nSubject: '+subj))return;
+  if(!confirm('Send this email now?\n\nFrom: '+from+'\nTo: '+to+(ccL.length?'\nCc: '+ccL.join(', '):'')+'\nSubject: '+subj))return;
   btn.disabled=true;btn.textContent='⏳ Sending…';say('');
   try{
     var tok=await graphMailToken();
     var r=await fetch('https://graph.microsoft.com/v1.0/me/sendMail',{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json'},
-      body:JSON.stringify({message:{subject:subj,body:{contentType:'HTML',content:html},toRecipients:[{emailAddress:{address:to}}]},saveToSentItems:true})});
+      body:JSON.stringify({message:{subject:subj,body:{contentType:'HTML',content:html},toRecipients:rc(toL),ccRecipients:rc(ccL)},saveToSentItems:true})});
     if(r.status!==202&&!r.ok){var ej={};try{ej=await r.json()}catch(x){}throw new Error((ej.error&&ej.error.message)||('Microsoft 365 returned '+r.status))}
     btn.textContent='✅ Sent';say('Sent to '+to+' from '+from+'. A copy is in your Sent Items.','#047857');
     var after=window._ctAfterSend;window._ctAfterSend=null;
     try{
       if(after)await after(to);
-      else if(window._ctCtx&&window._ctCtx.kind==='client'&&window._ctTo){var lb=document.getElementById('ctLogBtn');if(lb&&!lb.disabled){window._ctTo.email=to;await ctLogSent(lb);if(/Logged/.test(lb.textContent))say('Sent to '+to+' from '+from+'. Logged in Client Outreach for '+window._ctTo.name+'.','#047857');else say('Sent to '+to+', but not logged in Client Outreach: '+lb.textContent.replace(/^⚠️\s*/,''),'#B45309')}}
+      else if(window._ctCtx&&window._ctCtx.kind==='client'&&window._ctTo){var lb=document.getElementById('ctLogBtn');if(lb&&!lb.disabled){window._ctTo.email=to1;await ctLogSent(lb);if(/Logged/.test(lb.textContent))say('Sent to '+to+' from '+from+'. Logged in Client Outreach for '+window._ctTo.name+'.','#047857');else say('Sent to '+to+', but not logged in Client Outreach: '+lb.textContent.replace(/^⚠️\s*/,''),'#B45309')}}
       else if(window._ctCtx&&window._ctCtx.kind==='client'){   // #704: sent from the Contact Client button with no contact selected - log it against the recipient
-        var jd=window._currentJobDoc||{},kc=(window._viewContacts||[]).filter(function(c){return String(c.email||'').toLowerCase()===to.toLowerCase()})[0];
-        var lr=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(jd._id||jd.jobId||''),contactName:kc?kc.name:to,contactTitle:kc?(kc.designation||''):'',contactEmail:to,channel:'Email',candidate:'',note:'Client message sent from the app',subject:ctDraftNow().subject,message:ctDraftNow().message,to:to})});var ld=await lr.json();
+        var jd=window._currentJobDoc||{},kc=(window._viewContacts||[]).filter(function(c){return String(c.email||'').toLowerCase()===to1.toLowerCase()})[0];
+        var lr=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(jd._id||jd.jobId||''),contactName:kc?kc.name:to1,contactTitle:kc?(kc.designation||''):'',contactEmail:to1,channel:'Email',candidate:'',note:'Client message sent from the app',subject:ctDraftNow().subject,message:ctDraftNow().message,to:to,cc:ccL.join(', ')})});var ld=await lr.json();
         if(ld.error)throw new Error(ld.error);
         say('Sent to '+to+' from '+from+'. Logged in Client Outreach'+(kc?' for '+kc.name:'')+'.','#047857');
         try{loadJobOutreach(String(jd._id||jd.jobId||''),jd.company)}catch(x){}
@@ -6380,7 +6387,8 @@ async function ctSendNow(btn){
 // #705: the text of the draft window as it stands now (subject, plain text, recipient) - stored with the outreach log
 function ctDraftNow(){
   var pv=document.getElementById('ctPreview'),ta=document.getElementById('ctBody'),sj=document.getElementById('ctSubj'),to=document.getElementById('ctTo');
-  return {subject:sj?sj.value:'',message:pv?pv.innerText:(ta?ta.value:''),to:to?(to.value||'').trim():''};
+  var cc=document.getElementById('ctCc');
+  return {subject:sj?sj.value:'',message:pv?pv.innerText:(ta?ta.value:''),to:to?(to.value||'').trim():'',cc:cc?(cc.value||'').trim():''};
 }
 async function obViewMsgs(jobId,id){
   var ov=document.createElement('div');ov.id='obMsgOverlay';ov.style.cssText='position:fixed;inset:0;background:rgba(15,35,65,.55);z-index:1650;display:flex;align-items:center;justify-content:center';
@@ -6395,7 +6403,7 @@ async function obViewMsgs(jobId,id){
     var h='<div style="margin-bottom:.5rem;color:var(--g7)"><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?' · '+esc(o.contactTitle):'')+(o.contactEmail?' · '+esc(o.contactEmail):'')+'</div>';
     (o.touches||[]).forEach(function(t,i){
       h+='<div style="border:1px solid var(--g2);border-radius:6px;padding:.5rem .6rem;margin-bottom:.5rem"><div style="font-weight:600;color:var(--tl)">Message '+(i+1)+' · '+fmtDate(t.at)+' · '+esc(t.channel||o.channel||'')+(t.by?' · sent by '+esc(t.by):'')+'</div>'
-        +(t.to?'<div style="color:var(--g5)">To: '+esc(t.to)+'</div>':'')
+        +(t.to?'<div style="color:var(--g5)">To: '+esc(t.to)+(t.cc?' · Cc: '+esc(t.cc):'')+'</div>':'')
         +(t.subject?'<div style="margin-top:.2rem"><b>Subject:</b> '+esc(t.subject)+'</div>':'')
         +(t.message?'<pre style="white-space:pre-wrap;font-family:inherit;margin:.35rem 0 0;color:var(--g7)">'+esc(t.message)+'</pre>':'<div style="color:var(--g4);margin-top:.2rem">The text of this message was not saved (logged by hand, or sent before message text was kept).</div>')
         +'</div>';
@@ -6416,7 +6424,7 @@ function obFollowDraft(id){
   window._ctCtx={kind:'followup'};window._ctTo=null;
   _ctModal('✉️ Follow-up '+n+' of 3 — '+(o.company||'')+' — '+(o.contactName||''),'Re: '+o.title+(o.company?' ('+o.company+')':''),body,o.contactEmail||'');
   window._ctAfterSend=async function(){
-    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'updateOutreach',jobId:o.jobId,id:id,op:'followup',channel:'Email',subject:ctDraftNow().subject,message:ctDraftNow().message,to:ctDraftNow().to})});var d=await r.json();if(d.error)throw new Error(d.error);
+    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'updateOutreach',jobId:o.jobId,id:id,op:'followup',channel:'Email',subject:ctDraftNow().subject,message:ctDraftNow().message,to:ctDraftNow().to,cc:ctDraftNow().cc})});var d=await r.json();if(d.error)throw new Error(d.error);
     var sm=document.getElementById('ctSendMsg');if(sm)sm.textContent+=' Logged as follow-up '+n+' of 3.';
     if(_joJobId===o.jobId&&document.getElementById('jobOutreachBox'))loadJobOutreach(_joJobId,_joCompany);
     if(document.getElementById('obTable'))loadOutreachBoard();
@@ -6640,7 +6648,7 @@ function localFeeFor(j){
 function ctGreet(t){var c=window._ctTo;if(!c||!c.name)return t;var fn=String(c.name).replace(/^(dr|mr|ms|mrs)\.?\s+/i,'').split(/\s+/)[0];return String(t||'').replace(/Hello Hiring Team[^,<\n]*,/,'Hello '+fn+',').replace(/^Hello,/,'Hello '+fn+',')}
 async function ctLogSent(btn){
   var c=window._ctTo,j=window._currentJobDoc;if(!c||!j)return;btn.disabled=true;
-  try{var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(j._id||j.jobId||''),contactName:c.name,contactTitle:c.designation||'',contactEmail:(c.email&&c.email!=='N/A')?c.email:'',channel:(c.email&&c.email!=='N/A')?'Email':'LinkedIn',candidate:'',note:'Client message (two options)',subject:ctDraftNow().subject,message:ctDraftNow().message,to:ctDraftNow().to})});var d=await r.json();
+  try{var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(j._id||j.jobId||''),contactName:c.name,contactTitle:c.designation||'',contactEmail:(c.email&&c.email!=='N/A')?c.email:'',channel:(c.email&&c.email!=='N/A')?'Email':'LinkedIn',candidate:'',note:'Client message (two options)',subject:ctDraftNow().subject,message:ctDraftNow().message,to:ctDraftNow().to,cc:ctDraftNow().cc})});var d=await r.json();
     if(d.error){btn.disabled=false;btn.textContent='⚠️ '+d.error;return}
     btn.textContent='✅ Logged in Client Outreach';try{if(typeof loadJobOutreach==='function')loadJobOutreach(String(j._id||j.jobId||''),j.company)}catch(e){}
   }catch(e){btn.disabled=false;btn.textContent='⚠️ '+e.message}
@@ -6677,7 +6685,7 @@ async function contactClient(ci){
    +(miss.length?'\nTo propose the right consultants quickly, could you please confirm:\n'+miss.map(function(m,i){return (i+1)+'. '+m.charAt(0).toUpperCase()+m.slice(1)}).join('\n')+'\n':'')
    +'\n'+(onsiteT?'How we can help:':'We can help in either of two ways:')+'\n'
    +(onsiteT?'':'\nOption 1 - Remote consultant from India: a certified, technically screened consultant working remotely from India with agreed overlap to your business hours, engaged on contract through SecVision.\n')
-   +'\n'+(onsiteT?'Consultant':'Option 2 - Consultant')+' based in '+cty+': '+(c2hT?'as you intend to convert the consultant to a permanent employee':'if you need an engineer resident in '+cty)+', we find and technically screen a suitable consultant '+(c2hT?'in '+cty+' who is open to permanent conversion':'there')+' and introduce them to you. You engage them directly. Our charge is a one-time fee of USD '+localFeeFor(j)+' for this role, payable only when the consultant you select starts, with no ongoing margin.\n'
+   +'\n'+(onsiteT?'Consultant':'Option 2 - Consultant')+' based in '+cty+': '+(c2hT?'as you intend to convert the consultant to a permanent employee':'if you need an engineer resident in '+cty)+', we find and technically screen a suitable consultant '+(c2hT?'in '+cty+' who is open to permanent conversion':'there')+' and introduce them to you. You engage them directly. Our charge is a one-time fee of USD '+localFeeFor(j)+' (plus applicable taxes) for this role, payable only when the consultant you select starts, with no ongoing margin.\n'
    +'\nAbout us, briefly: SecVision Technologies is a Pune-based cybersecurity services company led by a Microsoft Certified Cybersecurity Architect Expert (18+ years, 2 US patents).\n'
    +'\nWe can share matched consultant profiles as soon as these are confirmed. Beyond this requirement, we would value building a long-term partnership with '+(j.company||'your team')+' — so you have a reliable bench partner for future security staffing needs as well.\n\nBest regards,\nSunil Shilimkar\nBusiness Head, SecVision Technologies LLP\nsunil@secvisiontech.com | www.secvisiontech.com';
   var to=window._ctTo;
