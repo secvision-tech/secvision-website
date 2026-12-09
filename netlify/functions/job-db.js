@@ -1893,6 +1893,8 @@ exports.handler = async (event) => {
       if (!goDoc) return { statusCode: 404, headers: hdrs, body: JSON.stringify({ error: 'Job not found' }) };
       return { statusCode: 200, headers: hdrs, body: JSON.stringify({ outreach: goDoc.outreach || [], maxTouches: OUT_GAP_DAYS.length + 1 }) };
     }
+    // #705: keep the text of each message with its log entry (subject + plain text)
+    var outMsg = function (b) { var m = {}; var sj = String(b.subject || '').trim().slice(0, 300), tx = String(b.message || '').trim().slice(0, 8000); if (sj) m.subject = sj; if (tx) m.message = tx; if (b.to) m.to = String(b.to).trim().slice(0, 160); return m; };
     if (action === 'logOutreach') {
       var loDoc = await findJobDoc(body.jobId);
       if (!loDoc) return { statusCode: 404, headers: hdrs, body: JSON.stringify({ error: 'Job not found' }) };
@@ -1904,7 +1906,7 @@ exports.handler = async (event) => {
       if (loDup) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: loName + ' already has an open outreach on this job - log a follow-up on that row instead' }) };
       var loEntry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), contactName: loName, contactTitle: String(body.contactTitle || '').slice(0, 120), contactEmail: /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(body.contactEmail || '').trim()) ? String(body.contactEmail).trim().slice(0, 160) : '',
         channel: loChan, candidate: String(body.candidate || '').trim().slice(0, 120), note: String(body.note || '').trim().slice(0, 500), status: 'sent',
-        touches: [{ at: loAt, by: authUser.email, channel: loChan }], nextDue: outNextDue(1, loAt), createdAt: new Date(), createdBy: authUser.email };
+        touches: [Object.assign({ at: loAt, by: authUser.email, channel: loChan }, outMsg(body))], nextDue: outNextDue(1, loAt), createdAt: new Date(), createdBy: authUser.email };
       var loSet = { lastActivityAt: new Date() };
       if (!loDoc.status || loDoc.status === 'new' || loDoc.status === 'reviewed') { loSet.status = 'contacted'; loSet.statusUpdatedAt = new Date(); }
       await col.updateOne({ _id: loDoc._id }, { $push: { outreach: loEntry }, $set: loSet });
@@ -1924,7 +1926,7 @@ exports.handler = async (event) => {
         if (uoE.status !== 'sent') return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'This outreach is no longer open' }) };
         if ((uoE.touches || []).length >= OUT_GAP_DAYS.length + 1) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'All ' + (OUT_GAP_DAYS.length + 1) + ' messages of the sequence are already logged' }) };
         var uoChan = /^(LinkedIn|Email|Phone|Other)$/.test(body.channel) ? body.channel : uoE.channel;
-        uoE.touches = (uoE.touches || []).concat([{ at: new Date(), by: authUser.email, channel: uoChan }]);
+        uoE.touches = (uoE.touches || []).concat([Object.assign({ at: new Date(), by: authUser.email, channel: uoChan }, outMsg(body))]);
         uoE.nextDue = outNextDue(uoE.touches.length, new Date());
       } else if (uoOp === 'reopen') {
         uoE.status = 'sent'; uoE.nextDue = outNextDue((uoE.touches || []).length, new Date()); delete uoE.repliedAt;

@@ -3595,7 +3595,7 @@ async function loadJobOutreach(jid,company){
         var t=o.touches||[],cj=window._currentJobDoc||{};
         window._obReg[o.id]={jobId:jid,contactName:o.contactName,contactEmail:o.contactEmail||'',candidate:o.candidate||'',touches:t.length,title:cj.titleClean||cj.title||'',company:cj.company||company||'',country:cj.detectedCountry||''};
         h+='<tr><td><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?'<br><span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td>'
-          +'<td>'+t.length+' of '+max+'<br><span style="color:var(--g4)">'+t.map(function(x){return fmtDate(x.at)}).join(', ')+'</span></td><td>'+obPill(o.status)+'</td>'
+          +'<td>'+t.length+' of '+max+' <a href="#" onclick="obViewMsgs(\''+esc(jid)+'\',\''+esc(o.id)+'\');return false" title="Show the messages sent to this contact">👁 View</a><br><span style="color:var(--g4)">'+t.map(function(x){return fmtDate(x.at)}).join(', ')+'</span></td><td>'+obPill(o.status)+'</td>'
           +'<td>'+(o.status==='sent'?(o.nextDue?obDueTxt(o.nextDue):'<span style="color:var(--g4)">sequence finished</span>'):'')+'</td><td style="max-width:14rem;white-space:normal">'+esc(o.note||'')+'</td>'
           +(ro?'':'<td style="white-space:nowrap">'+obActions(jid,o,max)+' <button style="'+OB_BTN+';color:#DC2626;border-color:#FCA5A5" onclick="obUpdate(\''+esc(jid)+'\',\''+esc(o.id)+'\',\'delete\')" title="Remove this entry">✕</button></td>')+'</tr>';
       });
@@ -3640,7 +3640,7 @@ async function loadOutreachBoard(){
       h+='<div style="overflow-x:auto"><table class="dash-table" style="font-size:.62rem;width:100%"><thead><tr><th>Due</th><th>Job</th><th>Client</th><th>Contact</th><th>Channel</th><th>Candidate offered</th><th>Sent so far</th><th>Action</th></tr></thead><tbody>';
       due.forEach(function(o){
         window._obReg[o.id]={jobId:o.jobId,contactName:o.contactName,contactEmail:o.contactEmail||'',candidate:o.candidate||'',touches:o.touches,title:o.title,company:o.company,country:o.country||''};
-        h+='<tr><td style="white-space:nowrap">'+obDueTxt(o.nextDue)+'</td><td><a href="#" onclick="viewContractJob(\''+esc(o.jobId)+'\');return false">'+esc(o.title)+'</a></td><td>'+esc(o.company)+'</td><td><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?' <span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td><td>'+o.touches+' of '+max+', last '+(o.lastAt?fmtDate(o.lastAt):'')+'</td><td style="white-space:nowrap">'+obActions(o.jobId,{id:o.id,status:'sent',touches:o.touches},max)+'</td></tr>';
+        h+='<tr><td style="white-space:nowrap">'+obDueTxt(o.nextDue)+'</td><td><a href="#" onclick="viewContractJob(\''+esc(o.jobId)+'\');return false">'+esc(o.title)+'</a></td><td>'+esc(o.company)+'</td><td><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?' <span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td><td>'+o.touches+' of '+max+', last '+(o.lastAt?fmtDate(o.lastAt):'')+' <a href="#" onclick="obViewMsgs(\''+esc(o.jobId)+'\',\''+esc(o.id)+'\');return false" title="Show the messages sent to this contact">👁 View</a></td><td style="white-space:nowrap">'+obActions(o.jobId,{id:o.id,status:'sent',touches:o.touches},max)+'</td></tr>';
       });
       h+='</tbody></table></div>';
     }
@@ -6364,7 +6364,7 @@ async function ctSendNow(btn){
       else if(window._ctCtx&&window._ctCtx.kind==='client'&&window._ctTo){var lb=document.getElementById('ctLogBtn');if(lb&&!lb.disabled){window._ctTo.email=to;await ctLogSent(lb);if(/Logged/.test(lb.textContent))say('Sent to '+to+' from '+from+'. Logged in Client Outreach for '+window._ctTo.name+'.','#047857');else say('Sent to '+to+', but not logged in Client Outreach: '+lb.textContent.replace(/^⚠️\s*/,''),'#B45309')}}
       else if(window._ctCtx&&window._ctCtx.kind==='client'){   // #704: sent from the Contact Client button with no contact selected - log it against the recipient
         var jd=window._currentJobDoc||{},kc=(window._viewContacts||[]).filter(function(c){return String(c.email||'').toLowerCase()===to.toLowerCase()})[0];
-        var lr=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(jd._id||jd.jobId||''),contactName:kc?kc.name:to,contactTitle:kc?(kc.designation||''):'',contactEmail:to,channel:'Email',candidate:'',note:'Client message sent from the app'})});var ld=await lr.json();
+        var lr=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(jd._id||jd.jobId||''),contactName:kc?kc.name:to,contactTitle:kc?(kc.designation||''):'',contactEmail:to,channel:'Email',candidate:'',note:'Client message sent from the app',subject:ctDraftNow().subject,message:ctDraftNow().message,to:to})});var ld=await lr.json();
         if(ld.error)throw new Error(ld.error);
         say('Sent to '+to+' from '+from+'. Logged in Client Outreach'+(kc?' for '+kc.name:'')+'.','#047857');
         try{loadJobOutreach(String(jd._id||jd.jobId||''),jd.company)}catch(x){}
@@ -6376,6 +6376,32 @@ async function ctSendNow(btn){
     if(/popup|interaction|consent|AADSTS65001/i.test(m))m='Microsoft needs your permission to send mail from this app. Allow pop-ups for this site and click Send now again. ('+m.slice(0,120)+')';
     say('Not sent: '+m,'#B91C1C');
   }
+}
+// #705: the text of the draft window as it stands now (subject, plain text, recipient) - stored with the outreach log
+function ctDraftNow(){
+  var pv=document.getElementById('ctPreview'),ta=document.getElementById('ctBody'),sj=document.getElementById('ctSubj'),to=document.getElementById('ctTo');
+  return {subject:sj?sj.value:'',message:pv?pv.innerText:(ta?ta.value:''),to:to?(to.value||'').trim():''};
+}
+async function obViewMsgs(jobId,id){
+  var ov=document.createElement('div');ov.id='obMsgOverlay';ov.style.cssText='position:fixed;inset:0;background:rgba(15,35,65,.55);z-index:1650;display:flex;align-items:center;justify-content:center';
+  ov.onclick=function(e){if(e.target===ov)ov.remove()};
+  ov.innerHTML='<div style="background:#fff;border-radius:10px;width:680px;max-width:95%;max-height:88vh;overflow:auto;padding:1rem"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:.9rem;color:var(--pri)">Messages sent</b><button onclick="document.getElementById(\'obMsgOverlay\').remove()" style="background:none;border:none;font-size:1rem;cursor:pointer">×</button></div><div id="obMsgBody" style="font-size:.7rem;margin-top:.4rem;color:var(--g5)">Loading…</div></div>';
+  var old=document.getElementById('obMsgOverlay');if(old)old.remove();document.body.appendChild(ov);
+  var box=document.getElementById('obMsgBody');
+  try{
+    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'getOutreach',jobId:jobId})});var d=await r.json();
+    if(d.error){box.textContent='⚠️ '+d.error;return}
+    var o=(d.outreach||[]).filter(function(x){return x.id===id})[0];if(!o){box.textContent='Entry not found.';return}
+    var h='<div style="margin-bottom:.5rem;color:var(--g7)"><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?' · '+esc(o.contactTitle):'')+(o.contactEmail?' · '+esc(o.contactEmail):'')+'</div>';
+    (o.touches||[]).forEach(function(t,i){
+      h+='<div style="border:1px solid var(--g2);border-radius:6px;padding:.5rem .6rem;margin-bottom:.5rem"><div style="font-weight:600;color:var(--tl)">Message '+(i+1)+' · '+fmtDate(t.at)+' · '+esc(t.channel||o.channel||'')+(t.by?' · sent by '+esc(t.by):'')+'</div>'
+        +(t.to?'<div style="color:var(--g5)">To: '+esc(t.to)+'</div>':'')
+        +(t.subject?'<div style="margin-top:.2rem"><b>Subject:</b> '+esc(t.subject)+'</div>':'')
+        +(t.message?'<pre style="white-space:pre-wrap;font-family:inherit;margin:.35rem 0 0;color:var(--g7)">'+esc(t.message)+'</pre>':'<div style="color:var(--g4);margin-top:.2rem">The text of this message was not saved (logged by hand, or sent before message text was kept).</div>')
+        +'</div>';
+    });
+    box.innerHTML=h;
+  }catch(e){box.textContent='⚠️ '+e.message}
 }
 // Follow-up drafts for a logged client contact (second and last message of the sequence)
 window._obReg={};
@@ -6390,7 +6416,7 @@ function obFollowDraft(id){
   window._ctCtx={kind:'followup'};window._ctTo=null;
   _ctModal('✉️ Follow-up '+n+' of 3 — '+(o.company||'')+' — '+(o.contactName||''),'Re: '+o.title+(o.company?' ('+o.company+')':''),body,o.contactEmail||'');
   window._ctAfterSend=async function(){
-    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'updateOutreach',jobId:o.jobId,id:id,op:'followup'})});var d=await r.json();if(d.error)throw new Error(d.error);
+    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'updateOutreach',jobId:o.jobId,id:id,op:'followup',channel:'Email',subject:ctDraftNow().subject,message:ctDraftNow().message,to:ctDraftNow().to})});var d=await r.json();if(d.error)throw new Error(d.error);
     var sm=document.getElementById('ctSendMsg');if(sm)sm.textContent+=' Logged as follow-up '+n+' of 3.';
     if(_joJobId===o.jobId&&document.getElementById('jobOutreachBox'))loadJobOutreach(_joJobId,_joCompany);
     if(document.getElementById('obTable'))loadOutreachBoard();
@@ -6614,7 +6640,7 @@ function localFeeFor(j){
 function ctGreet(t){var c=window._ctTo;if(!c||!c.name)return t;var fn=String(c.name).replace(/^(dr|mr|ms|mrs)\.?\s+/i,'').split(/\s+/)[0];return String(t||'').replace(/Hello Hiring Team[^,<\n]*,/,'Hello '+fn+',').replace(/^Hello,/,'Hello '+fn+',')}
 async function ctLogSent(btn){
   var c=window._ctTo,j=window._currentJobDoc;if(!c||!j)return;btn.disabled=true;
-  try{var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(j._id||j.jobId||''),contactName:c.name,contactTitle:c.designation||'',contactEmail:(c.email&&c.email!=='N/A')?c.email:'',channel:(c.email&&c.email!=='N/A')?'Email':'LinkedIn',candidate:'',note:'Client message (two options)'})});var d=await r.json();
+  try{var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'logOutreach',jobId:String(j._id||j.jobId||''),contactName:c.name,contactTitle:c.designation||'',contactEmail:(c.email&&c.email!=='N/A')?c.email:'',channel:(c.email&&c.email!=='N/A')?'Email':'LinkedIn',candidate:'',note:'Client message (two options)',subject:ctDraftNow().subject,message:ctDraftNow().message,to:ctDraftNow().to})});var d=await r.json();
     if(d.error){btn.disabled=false;btn.textContent='⚠️ '+d.error;return}
     btn.textContent='✅ Logged in Client Outreach';try{if(typeof loadJobOutreach==='function')loadJobOutreach(String(j._id||j.jobId||''),j.company)}catch(e){}
   }catch(e){btn.disabled=false;btn.textContent='⚠️ '+e.message}
