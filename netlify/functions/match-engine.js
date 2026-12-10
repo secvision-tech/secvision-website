@@ -1699,7 +1699,7 @@ exports.handler = async function (event) {
       var cps = jd.candidateProfiles || [];
       if (!cps.length) return { statusCode: 200, headers: hdrs, body: JSON.stringify({ candidates: [] }) };
       var ids = cps.map(function (c) { return c.sourceId; });
-      var profs = await cacheCol.find({ sourceId: { $in: ids } }).toArray();
+      var profs = await cacheCol.find({ sourceId: { $in: ids } }, { projection: { 'resume.data': 0 } }).toArray();   // #709
       var byId = {}; profs.forEach(function (p) { byId[p.sourceId] = p; });
       var reqL = null; try { reqL = await getReq(String(jd._id)); } catch (eL) {}
       var out = cps.map(function (c) {
@@ -1721,7 +1721,8 @@ exports.handler = async function (event) {
           currentCompany: p.currentCompany || '', location: p.location || '', country: p.country || '',
           engagementType: p.engagementType || (p.contractorSignal && p.contractorSignal.likely ? 'Contractor' : 'Unknown'),
           availability: p.availability || 'available', pipelineStatus: p.pipelineStatus || 'none',
-          certifications: p.certifications || [], linkedinUrl: p.linkedinUrl || ''
+          certifications: p.certifications || [], linkedinUrl: p.linkedinUrl || '',
+          email: p.email || '', rateExpectation: p.rateExpectation || null   // #711: so the message window can address the consultant
         };
       }).sort(function (a, b) { return (b.overall || 0) - (a.overall || 0); });
       return { statusCode: 200, headers: hdrs, body: JSON.stringify({ candidates: out }) };

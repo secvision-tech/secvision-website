@@ -655,6 +655,8 @@ async function authFetch(url,opts){
   var token=await getAuthToken();
   if(token)opts.headers['Authorization']='Bearer '+token;
   if(!opts.headers['Content-Type'])opts.headers['Content-Type']='application/json';
+  // #709: any change to a consultant invalidates the profiles kept for Prev / Next
+  try{if(/\/consultants$/.test(url)&&!/"action":"(getConsultant|list[A-Za-z]*|getResume)"/.test(String(opts.body||'')))_mpCache={}}catch(e){}
   var r=await fetch(url,opts);
   try{var _mt=+r.headers.get('X-Match-Threshold');if(_mt>0)window._matchThreshold=_mt}catch(e){}   // #689
   if(r.status===401){showSessionExpiredBanner();throw new Error('Session expired — please sign in again (see banner at top).')}
@@ -4933,7 +4935,7 @@ function mpNav(d){   // #462: browse consultants in list order from inside the p
   var i=consultantsData.findIndex(function(x){return String(x._id)===String(window._mpCurId)});
   var n=i+d;
   if(i<0||n<0||n>=consultantsData.length)return;
-  openManageProfile(String(consultantsData[n]._id));
+  openManageProfile(String(consultantsData[n]._id),true);
 }
 async function setConsLinkedin(id){
   var v=await uiPrompt('LinkedIn profile URL (linkedin.com/in/...):','');if(v===null)return;v=v.trim();
@@ -5074,7 +5076,24 @@ async function editConsYears(id,cur){
     openManageProfile(id);   // re-render with the corrected value
   }catch(e){alert(e.message)}
 }
-async function openManageProfile(id){
+// #709: Prev / Next reuse a profile loaded in the last two minutes and fetch the neighbours ahead, so stepping is immediate.
+// Any save to a consultant clears the cache (see authFetch), and every other way of opening a profile loads it fresh.
+var _mpCache={};
+function mpFetchProfile(id,useCache){
+  var c=_mpCache[id];
+  if(useCache&&c&&Date.now()-c.at<120000)return c.p;
+  var p=authFetch('/.netlify/functions/consultants',{method:'POST',body:JSON.stringify({action:'getConsultant',id:id})}).then(function(r){return r.json()});
+  _mpCache[id]={at:Date.now(),p:p};
+  p.catch(function(){if(_mpCache[id]&&_mpCache[id].p===p)delete _mpCache[id]});
+  return p;
+}
+function mpPrefetchNeighbours(id){
+  var ids=[];
+  if(_candidateNav&&_candidateNav.length>1&&_candidateNavIdx>=0){[_candidateNavIdx+1,_candidateNavIdx-1].forEach(function(k){if(_candidateNav[k])ids.push(_candidateNav[k]._id)})}
+  else{var i=consultantsData.findIndex(function(x){return String(x._id)===String(id)});if(i>=0)[i+1,i-1].forEach(function(k){if(consultantsData[k])ids.push(String(consultantsData[k]._id))})}
+  ids.forEach(function(x){if(x&&!(_mpCache[x]&&Date.now()-_mpCache[x].at<120000))mpFetchProfile(x,false)});
+}
+async function openManageProfile(id,fromNav){
   _mpPending={};window._mpCurId=id;(function(){var i=consultantsData.findIndex(function(x){return String(x._id)===String(id)});setTimeout(function(){var p=document.getElementById('mpPrevBtn'),nx=document.getElementById('mpNextBtn');if(p)p.style.visibility=i>0?'visible':'hidden';if(nx)nx.style.visibility=(i>=0&&i<consultantsData.length-1)?'visible':'hidden'},60)})();
   manageProfileId=id;
   // if not opened via the job candidates table, there's no job context or candidate navigation
@@ -5093,14 +5112,14 @@ async function openManageProfile(id){
   // keep the nav counter honest while loading
   updateCandidateNavUI();
   try{
-    var r=await authFetch('/.netlify/functions/consultants',{method:'POST',body:JSON.stringify({action:'getConsultant',id:id})});
-    var d=await r.json();
+    var d=await mpFetchProfile(id,!!fromNav);
     // If the user navigated again while this was in flight, discard the stale response.
     if(manageProfileId!==id)return;
     if(d.error){document.getElementById('mpBody').innerHTML='<div style="padding:2rem;color:#DC2626">'+esc(d.error)+'</div>';return}
     manageProfileData=d.consultant;
     renderManageProfile();
     updateCandidateNavUI();
+    setTimeout(function(){if(manageProfileId===id)mpPrefetchNeighbours(id)},150);
     if(_pendingMpMsg){mpMsg(_pendingMpMsg.msg,_pendingMpMsg.color);_pendingMpMsg=null}
   }catch(e){document.getElementById('mpBody').innerHTML='<div style="padding:2rem;color:#DC2626">Error: '+esc(e.message)+'</div>'}
 }
@@ -5787,7 +5806,7 @@ function renderManageProfile(){
     h+='<div><label style="font-size:.68rem;color:var(--g4)">Email</label><input id="mpEmail" class="set-input" style="width:100%;font-size:.76rem" value="'+esc(c.email||'')+'"></div>';
     h+='<div><label style="font-size:.68rem;color:var(--g4)">Phone</label><input id="mpPhone" class="set-input" style="width:100%;font-size:.76rem" value="'+esc(c.phone||'')+'"></div>';
     h+='</div>';
-    h+='<div style="display:flex;gap:.4rem;margin-top:.62rem"><button onclick="saveProfileContact()" style="padding:.38rem .9rem;background:var(--ac);color:#fff;border:none;border-radius:4px;font-size:.74rem;cursor:pointer;font-weight:600">Save Contact</button>';
+    h+='<div style="display:flex;gap:.4rem;margin-top:.62rem"><button onclick="saveProfileContact(this)" style="padding:.38rem .9rem;background:var(--ac);color:#fff;border:none;border-radius:4px;font-size:.74rem;cursor:pointer;font-weight:600">Save Contact</button>';
     h+='<button onclick="enrichProfile()" id="mpEnrichBtn" style="padding:.38rem .9rem;background:#0891B2;color:#fff;border:none;border-radius:4px;font-size:.74rem;cursor:pointer;font-weight:600">🔍 Enrich (Apollo)</button></div>';
   }else{
     h+=fld('Email',esc(c.email))+fld('Phone',esc(c.phone));
@@ -5933,11 +5952,20 @@ async function saveProfileStatus(){
     loadConsultants();
   }catch(e){mpMsg('Error: '+e.message,'#DC2626')}
 }
-async function saveProfileContact(){
+async function saveProfileContact(btn){
+  var em=document.getElementById('mpEmail').value.trim(),ph=document.getElementById('mpPhone').value.trim();
+  if(em&&!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(em)){mpMsg('Enter a valid email address.','#DC2626');return}
+  mpMsg('⏳ Saving contact…','#B45309');if(btn){btn.disabled=true;btn.textContent='Saving…'}   // #708
   try{
-    await authFetch('/.netlify/functions/consultants',{method:'POST',body:JSON.stringify({action:'setConsultantStatus',id:manageProfileId,email:document.getElementById('mpEmail').value.trim(),phone:document.getElementById('mpPhone').value.trim()})});
-    mpMsg('✅ Contact saved.','#047857');loadConsultants();
-  }catch(e){mpMsg('Error: '+e.message,'#DC2626')}
+    var r=await authFetch('/.netlify/functions/consultants',{method:'POST',body:JSON.stringify({action:'setConsultantStatus',id:manageProfileId,email:em,phone:ph})});
+    var d={};try{d=await r.json()}catch(x){}
+    if(d.error){mpMsg('Not saved: '+(d.message||d.error),'#DC2626');return}
+    if(manageProfileData){manageProfileData.email=em;manageProfileData.phone=ph}
+    // #711: keep the job's candidate list in step, so the message window is addressed to the new email
+    Object.keys(window._mcProfiles||{}).forEach(function(k){if(String(_mcProfiles[k]._id)===String(manageProfileId))_mcProfiles[k].email=em});
+    mpMsg('✅ Contact saved'+(em?': '+em:'')+(ph?(em?' · ':': ')+ph:'')+'.','#047857');loadConsultants();
+  }catch(e){mpMsg('Not saved: '+e.message,'#DC2626')}
+  finally{if(btn){btn.disabled=false;btn.textContent='Save Contact'}}
 }
 async function enrichProfile(){
   var btn=document.getElementById('mpEnrichBtn');btn.textContent='🔍 Searching...';btn.disabled=true;
@@ -6460,7 +6488,7 @@ async function _aiDraft(kind,job,profile,fallbackFn){
       window._ctCtx={kind:kind,job:job,profile:profile};
       var to=kind==='client'?window._ctTo:null;
       if(to){d.html=ctGreet(d.html);d.body=ctGreet(d.body)}
-      _ctModalRich(kind==='client'?'✉️ Contact Client — '+(job.company||'')+(to?' — '+to.name:''):'✉️ Contact Consultant'+(profile&&profile.name?' — '+profile.name:''),d.subject||'',d.html||'',d.body||'',to?((to.email&&to.email!=='N/A')?to.email:''):((profile&&profile.email)||''));
+      _ctModalRich(kind==='client'?'✉️ Contact Client — '+(job.company||'')+(to?' — '+to.name:''):'✉️ Contact Consultant'+(profile&&profile.name?' — '+profile.name:''),d.subject||'',d.html||'',d.body||'',to?((to.email&&to.email!=='N/A')?to.email:''):((profile&&profile.email&&/@/.test(profile.email))?profile.email:''));
       if(to)ctAddLog();
       return true}
   }catch(e){}
@@ -6711,7 +6739,7 @@ async function contactConsultant(sid){
   var list=(j.candidateProfiles||[]);var meta=null;
   for(var q=0;q<list.length;q++)if(list[q].sourceId===sid)meta=list[q];
   var p=window._mcProfiles&&_mcProfiles[sid]?_mcProfiles[sid]:meta||{};
-  var em=p.email||'';
+  var em=(p.email&&/@/.test(p.email))?p.email:'';
   var reqRows=[['Role',j.title],['Location / work mode',(j.location||'')+(jobWorkMode(j)!=='unknown'?' ('+jobWorkMode(j)+')':'')],['Technology',j.tools],['Skills',j.skills],['Experience',j.experience],['Certifications',j.certifications],['Compliance',j.compliance]]
     .filter(function(r){return r[1]&&!/^see details$/i.test(String(r[1]).trim())});
   var consIndia=/india/i.test(p.country||'');
@@ -6724,8 +6752,8 @@ async function contactConsultant(sid){
   else if(jobWorkMode(j)==='onsite'||jobWorkMode(j)==='hybrid')asks.push('your availability to work '+jobWorkMode(j)+' at '+(j.location||'the client location'));
   var wm=jobWorkMode(j);   // #652: say remote only when the seat is remote
   var intro=wm==='remote'
-    ?(consIndia?'SecVision Technologies places India-based security consultants on remote contract engagements with clients in '+regionWord(j)+'.':'SecVision Technologies engages independent security consultants for remote contract engagements with clients in '+regionWord(j)+'.')
-    :'SecVision Technologies places security consultants on contract engagements with clients in '+regionWord(j)+'; this one is '+(wm==='hybrid'?'hybrid':'on-site')+' in '+(j.location||'the client location')+'.';
+    ?(consIndia?'SecVision Technologies is a staffing and consulting firm that places India-based security consultants on remote contract engagements with clients in '+regionWord(j)+'.':'SecVision Technologies is a staffing and consulting firm that engages independent security consultants for remote contract engagements with clients in '+regionWord(j)+'.')
+    :'SecVision Technologies is a staffing and consulting firm that places security consultants on contract engagements with clients in '+regionWord(j)+'; this one is '+(wm==='hybrid'?'hybrid':'on-site')+' in '+(j.location||'the client location')+'.';
   var body='Hello'+(p.name?' '+String(p.name).split(' ')[0]:'')+',\n\n'+intro+' We have a live requirement that matches your profile:\n\n'
    +reqRows.map(function(r){return '\u2022 '+r[0]+': '+r[1]}).join('\n')
    +'\n\nIf this interests you, could you please share:\n'+asks.map(function(a,i){return (i+1)+'. '+a.charAt(0).toUpperCase()+a.slice(1)}).join('\n')
@@ -7644,7 +7672,7 @@ function candidateNavGo(delta){
   if(next<0||next>=_candidateNav.length)return;
   _candidateNavIdx=next;
   _refreshCandidatesOnClose=true; // stay in "from job" mode so highlighting persists
-  openManageProfile(_candidateNav[next]._id);
+  openManageProfile(_candidateNav[next]._id,true);
 }
 async function removeJobCandidate(sourceId,name){
   if(!await uiConfirm('Remove "'+(name||'this candidate')+'" from this job?\n\nThe consultant profile itself will be kept in the Consultant Database — only their link to this job is removed.\n\nThis cannot be undone.'))return;

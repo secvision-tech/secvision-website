@@ -248,7 +248,7 @@ exports.handler = async function (event) {
       if (!sort._id) sort._id = -1;
 
       var total = await col.countDocuments(filter);
-      var list = await col.find(filter).sort(sort).skip(skip).limit(limit).toArray();
+      var list = await col.find(filter, { projection: { 'resume.data': 0 } }).sort(sort).skip(skip).limit(limit).toArray();   // #709: no resume files in the list query
 
       // #689: the match badge uses the configured threshold (settings.match_config), 60 when unset
       var matchThr = 60;
@@ -263,7 +263,7 @@ exports.handler = async function (event) {
         if (p._autoPipelineReset) { setFields.pipelineStatus = 'none'; delete p._autoPipelineReset; }
         if (p._autoTimedOut) { setFields.pipelineStatus = 'contacted_no_response'; setFields.claimedBy = null; setFields.claimedAt = null; delete p._autoTimedOut; }
         if (Object.keys(setFields).length) freedOps.push({ updateOne: { filter: { _id: p._id }, update: { $set: setFields } } });
-        p.hasResume = !!(p.resume && p.resume.data);
+        p.hasResume = !!(p.resume && (p.resume.fileName || p.resume.mimeType || p.resume.uploadedAt));
         if (p.resume) delete p.resume; // keep list payload light
         // #430: surface a lightweight match indicator; drop the heavy array from the list.
         // #492: the 🎯 badge must see job-side scores too (matchCache/jobMatchCache),
@@ -306,12 +306,12 @@ exports.handler = async function (event) {
 
     // ---- GET ONE ----
     if (action === 'getConsultant') {
-      var one = await col.findOne({ _id: new ObjectId(body.id) });
+      var one = await col.findOne({ _id: new ObjectId(body.id) }, { projection: { 'resume.data': 0 } });   // #709: the resume file itself is fetched only on download
       if (!one) return { statusCode: 404, headers: hdrs, body: JSON.stringify({ error: 'Not found' }) };
       applyAutoAvailability(one);
       if (one._autoFreed) { var gset = { availability: 'available', availableFrom: null }; if (one._autoPipelineReset) { gset.pipelineStatus = 'none'; delete one._autoPipelineReset; } await col.updateOne({ _id: one._id }, { $set: gset }); delete one._autoFreed; }
       // Don't ship the heavy resume blob in the profile fetch; just flag presence + filename
-      one.hasResume = !!(one.resume && one.resume.data);
+      one.hasResume = !!(one.resume && (one.resume.fileName || one.resume.mimeType || one.resume.uploadedAt));
       if (one.resume) { one.resumeFileName = one.resume.fileName; delete one.resume; }
       // #670: harvested/adopted profiles may carry a location but no country — derive and persist
       if (!one.country && one.location) { var dCtry = deriveCountryFromLocation(one.location); if (dCtry) { one.country = dCtry; try { await col.updateOne({ _id: one._id }, { $set: { country: dCtry } }); } catch (e) {} } }
