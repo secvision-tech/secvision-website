@@ -6740,9 +6740,9 @@ async function contactClient(ci){
   if(wmT==='hybrid'||wmT==='onsite'||/^(no|false)\b|on-?site|hybrid/i.test(rmT)){if(!/\b\d\s*days?\b|per week|a week/i.test(j.description||''))miss.push('the expected on-site days per week at '+(j.location||'the client location'))}
   var onsiteT=wmT==='hybrid'||wmT==='onsite'||/^(no|false)\b|on-?site|hybrid/i.test(rmT);
   var cty=String(j.detectedCountry||j.country||'').trim();if(!cty||/^unknown$/i.test(cty))cty='your country';
-  var c2hT=!!j.contractToHire||/\bcontract[\s-]*to[\s-]*(hire|perm)|\btemp[\s-]*to[\s-]*(hire|perm)|\bC2H\b/i.test(j.description||'');if(c2hT)onsiteT=true;   // #702: contract-to-hire needs a local consultant
+  var c2hT=!!j.contractToHire||/\bcontract[\s-]*to[\s-]*(hire|perm)|\btemp[\s-]*to[\s-]*(hire|perm)|\bC2H\b/i.test(j.description||'');var locOnlyT=c2hT||String(j.offshoreOk||'').toLowerCase()==='no';if(locOnlyT)onsiteT=true;   // #702/#714: contract-to-hire or not offshoreable needs a local consultant
   if(!onsiteT)miss.push('whether remote delivery from India is acceptable, or you need an engineer resident in '+cty);
-  if(!/shift|edt|est|overlap|hours/i.test(j.description||''))miss.push('the expected working-hours overlap / shift timings');
+  if(!locOnlyT&&!/shift|edt|est|overlap|hours/i.test(j.description||''))miss.push('the expected working-hours overlap / shift timings');
   if(!has(j.contractDuration))miss.push('the contract duration and expected start date');
   var body='Hello,\n\nWe came across your '+(j.title||'requirement')+' requirement. Our understanding:\n\n'
    +'\u2022 Role: '+(j.title||'-')+'\n'
@@ -6756,7 +6756,7 @@ async function contactClient(ci){
    +(miss.length?'\nTo propose the right consultants quickly, could you please confirm:\n'+miss.map(function(m,i){return (i+1)+'. '+m.charAt(0).toUpperCase()+m.slice(1)}).join('\n')+'\n':'')
    +'\n'+(onsiteT?'How we can help:':'We can help in either of two ways:')+'\n'
    +(onsiteT?'':'\nOption 1 - Remote consultant from India: a certified, technically screened consultant working remotely from India with agreed overlap to your business hours, engaged on contract through SecVision.\n')
-   +'\n'+(onsiteT?'Consultant':'Option 2 - Consultant')+' based in '+cty+': '+(c2hT?'as you intend to convert the consultant to a permanent employee':'if you need an engineer resident in '+cty)+', we find and technically screen a suitable consultant '+(c2hT?'in '+cty+' who is open to permanent conversion':'there')+' and introduce them to you. You engage them directly. Our charge is a one-time fee of USD '+localFeeFor(j)+' (plus applicable taxes) for this role, payable only when the consultant you select starts, with no ongoing margin.\n'
+   +'\n'+(onsiteT?'Consultant':'Option 2 - Consultant')+' based in '+cty+': '+(c2hT?'as you intend to convert the consultant to a permanent employee':(locOnlyT?'as your posting requires a consultant based in '+cty:'if you need an engineer resident in '+cty))+', we find and technically screen a suitable consultant '+(c2hT?'in '+cty+' who is open to permanent conversion':'there')+' and introduce them to you. You engage them directly. Our charge is a one-time fee of USD '+localFeeFor(j)+' (plus applicable taxes) for this role, payable only when the consultant you select starts, with no ongoing margin.\n'
    +'\nAbout us, briefly: SecVision Technologies is a Pune-based cybersecurity services company led by a Microsoft Certified Cybersecurity Architect Expert (18+ years, 2 US patents).\n'
    +'\nWe can share matched consultant profiles as soon as these are confirmed. Beyond this requirement, we would value building a long-term partnership with '+(j.company||'your team')+' — so you have a reliable bench partner for future security staffing needs as well.\n\nBest regards,\nSunil Shilimkar\nBusiness Head, SecVision Technologies LLP\nsunil@secvisiontech.com | www.secvisiontech.com';
   var to=window._ctTo;
