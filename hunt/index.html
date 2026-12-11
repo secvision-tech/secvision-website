@@ -3578,6 +3578,47 @@ async function obUpdate(jobId,id,op){
     if(document.getElementById('obTable'))loadOutreachBoard();
   }catch(e){alert(e.message)}
 }
+// ===== #713 Client Outreach tables: click a header to sort, drag a header edge to resize =====
+// A resize drag never sorts (wasResizing guard + mouse-movement check). Sort order and column widths
+// are kept while the page is open, so they survive the table reloading after an action.
+var _obSort={},_obW={};
+function obSortRows(id){
+  var tbl=document.getElementById(id),st=_obSort[id];if(!tbl||!st)return;
+  var tb=tbl.tBodies[0];if(!tb)return;
+  var val=function(tr){var td=tr.cells[st.col];if(!td)return '';var v=td.getAttribute('data-s');return v!==null?v:(td.innerText||'').trim().toLowerCase()};
+  var rows=Array.from(tb.rows).map(function(tr,i){return {tr:tr,i:i,v:val(tr)}});
+  var num=rows.every(function(r){return r.v===''||!isNaN(Number(r.v))});
+  rows.sort(function(a,b){
+    if(a.v===''&&b.v!=='')return 1;if(b.v===''&&a.v!=='')return -1;   // empty values always last
+    var c=num?(Number(a.v)-Number(b.v)):String(a.v).localeCompare(String(b.v));
+    return (c||a.i-b.i)*(c?st.dir:1);
+  });
+  rows.forEach(function(r){tb.appendChild(r.tr)});
+  Array.from(tbl.tHead.rows[0].cells).forEach(function(th,i){var a=th.querySelector('.ob-arr');if(a)a.textContent=i===st.col?(st.dir>0?' ▲':' ▼'):''});
+}
+function obTableEnhance(id,noSort){
+  var tbl=document.getElementById(id);if(!tbl||!tbl.tHead)return;
+  var ths=Array.from(tbl.tHead.rows[0].cells),downX=0;
+  if(_obW[id]&&_obW[id].length===ths.length){tbl.style.tableLayout='fixed';ths.forEach(function(th,i){th.style.width=_obW[id][i]+'px'})}
+  ths.forEach(function(th,i){
+    if((noSort||[]).indexOf(i)>=0)return;
+    th.style.cursor='pointer';th.title='Click to sort. Drag the right edge to change the column width.';
+    var a=document.createElement('span');a.className='ob-arr';a.style.color='var(--tl)';th.appendChild(a);
+    th.addEventListener('mousedown',function(e){downX=e.clientX});
+    th.addEventListener('click',function(e){
+      if(wasResizing||Math.abs(e.clientX-downX)>5||(e.target&&e.target.classList&&e.target.classList.contains('rh-gen')))return;   // that was a resize, not a sort
+      var st=_obSort[id];_obSort[id]=(st&&st.col===i)?{col:i,dir:-st.dir}:{col:i,dir:1};obSortRows(id);
+    });
+  });
+  attachColResizers(id);
+  // remember the widths once a resize drag ends
+  tbl.addEventListener('mousedown',function(e){
+    if(!(e.target&&e.target.classList&&e.target.classList.contains('rh-gen')))return;
+    var once=function(){document.removeEventListener('mouseup',once);setTimeout(function(){var t=document.getElementById(id);if(t&&t.tHead)_obW[id]=Array.from(t.tHead.rows[0].cells).map(function(th){return th.offsetWidth})},0)};
+    document.addEventListener('mouseup',once);
+  },true);
+  if(_obSort[id])obSortRows(id);
+}
 async function loadJobOutreach(jid,company){
   _joJobId=jid;_joCompany=company||'';
   var box=document.getElementById('jobOutreachBox');if(!box)return;
@@ -3592,13 +3633,13 @@ async function loadJobOutreach(jid,company){
     var list=d.outreach||[],max=d.maxTouches||3,ro=mjFromConsultant||!CAP.canContacts,h='';
     if(!list.length)h+='<div style="color:var(--g4);margin-bottom:.4rem">No client contact logged for this job yet.</div>';
     else{
-      h+='<div style="overflow-x:auto;margin-bottom:.45rem"><table class="dash-table" style="font-size:.62rem;width:100%"><thead><tr><th>Contact</th><th>Channel</th><th>Candidate offered</th><th>Messages sent</th><th>Status</th><th>Next follow-up</th><th>Note</th>'+(ro?'':'<th>Action</th>')+'</tr></thead><tbody>';
+      h+='<div style="overflow-x:auto;margin-bottom:.45rem"><table id="joTable" class="dash-table" style="font-size:.62rem;width:100%"><thead><tr><th>Contact</th><th>Channel</th><th>Candidate offered</th><th>Messages sent</th><th>Status</th><th>Next follow-up</th><th>Note</th>'+(ro?'':'<th>Action</th>')+'</tr></thead><tbody>';
       list.slice().reverse().forEach(function(o){
         var t=o.touches||[],cj=window._currentJobDoc||{};
         window._obReg[o.id]={jobId:jid,contactName:o.contactName,contactEmail:o.contactEmail||'',candidate:o.candidate||'',touches:t.length,title:cj.titleClean||cj.title||'',company:cj.company||company||'',country:cj.detectedCountry||''};
         h+='<tr><td style="white-space:normal;word-break:break-word;max-width:11rem"><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?'<br><span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td>'
-          +'<td>'+t.length+' of '+max+' <a href="#" onclick="obViewMsgs(\''+esc(jid)+'\',\''+esc(o.id)+'\');return false" title="Show the messages sent to this contact">👁 View</a><br><span style="color:var(--g4)">'+t.map(function(x){return fmtDate(x.at)}).join(', ')+'</span></td><td>'+obPill(o.status)+'</td>'
-          +'<td>'+(o.status==='sent'?(o.nextDue?obDueTxt(o.nextDue):'<span style="color:var(--g4)">sequence finished</span>'):'')+'</td><td style="max-width:10rem;white-space:normal">'+esc(o.note||'')+'</td>'
+          +'<td data-s="'+t.length+'">'+t.length+' of '+max+' <a href="#" onclick="obViewMsgs(\''+esc(jid)+'\',\''+esc(o.id)+'\');return false" title="Show the messages sent to this contact">👁 View</a><br><span style="color:var(--g4)">'+t.map(function(x){return fmtDate(x.at)}).join(', ')+'</span></td><td>'+obPill(o.status)+'</td>'
+          +'<td data-s="'+((o.status==='sent'&&o.nextDue)?esc(String(o.nextDue)):'')+'">'+(o.status==='sent'?(o.nextDue?obDueTxt(o.nextDue):'<span style="color:var(--g4)">sequence finished</span>'):'')+'</td><td style="max-width:10rem;white-space:normal">'+esc(o.note||'')+'</td>'
           +(ro?'':'<td style="white-space:normal;min-width:13rem"><div style="display:flex;flex-wrap:wrap;gap:.2rem">'+obActions(jid,o,max)+' <button style="'+OB_BTN+';color:#DC2626;border-color:#FCA5A5" onclick="obUpdate(\''+esc(jid)+'\',\''+esc(o.id)+'\',\'delete\')" title="Remove this entry">✕ Remove</button></div></td>')+'</tr>';
       });
       h+='</tbody></table></div>';
@@ -3615,6 +3656,7 @@ async function loadJobOutreach(jid,company){
       window._joContacts=contacts;
     }
     box.innerHTML=h;
+    obTableEnhance('joTable',ro?[]:[7]);   // #713
   }catch(e){if(box)box.textContent='⚠️ '+e.message}
 }
 async function joLog(){
@@ -3639,20 +3681,21 @@ async function loadOutreachBoard(){
     h+='<div style="font-weight:600;color:var(--tl);margin:.2rem 0">Follow-ups due ('+due.length+')</div>';
     if(!due.length)h+='<div style="color:var(--g4);padding:.2rem 0">Nothing due today.</div>';
     else{
-      h+='<div style="overflow-x:auto"><table class="dash-table" style="font-size:.62rem;width:100%"><thead><tr><th>Due</th><th>Job</th><th>Client</th><th>Contact</th><th>Channel</th><th>Candidate offered</th><th>Sent so far</th><th>Action</th></tr></thead><tbody>';
+      h+='<div style="overflow-x:auto"><table id="obDueTable" class="dash-table" style="font-size:.62rem;width:100%"><thead><tr><th>Due</th><th>Job</th><th>Client</th><th>Contact</th><th>Channel</th><th>Candidate offered</th><th>Sent so far</th><th>Action</th></tr></thead><tbody>';
       due.forEach(function(o){
         window._obReg[o.id]={jobId:o.jobId,contactName:o.contactName,contactEmail:o.contactEmail||'',candidate:o.candidate||'',touches:o.touches,title:o.title,company:o.company,country:o.country||''};
-        h+='<tr><td style="white-space:nowrap">'+obDueTxt(o.nextDue)+'</td><td><a href="#" onclick="viewContractJob(\''+esc(o.jobId)+'\');return false">'+esc(o.title)+'</a></td><td>'+esc(o.company)+'</td><td><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?' <span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td><td>'+o.touches+' of '+max+', last '+(o.lastAt?fmtDate(o.lastAt):'')+' <a href="#" onclick="obViewMsgs(\''+esc(o.jobId)+'\',\''+esc(o.id)+'\');return false" title="Show the messages sent to this contact">👁 View</a></td><td style="white-space:normal;min-width:13rem"><div style="display:flex;flex-wrap:wrap;gap:.2rem">'+obActions(o.jobId,{id:o.id,status:'sent',touches:o.touches},max)+'</div></td></tr>';
+        h+='<tr><td data-s="'+esc(String(o.nextDue||''))+'" style="white-space:nowrap">'+obDueTxt(o.nextDue)+'</td><td><a href="#" onclick="viewContractJob(\''+esc(o.jobId)+'\');return false">'+esc(o.title)+'</a></td><td>'+esc(o.company)+'</td><td><strong>'+esc(o.contactName)+'</strong>'+(o.contactTitle?' <span style="color:var(--g4)">'+esc(o.contactTitle)+'</span>':'')+'</td><td>'+esc(o.channel||'')+'</td><td>'+esc(o.candidate||'—')+'</td><td data-s="'+o.touches+'">'+o.touches+' of '+max+', last '+(o.lastAt?fmtDate(o.lastAt):'')+' <a href="#" onclick="obViewMsgs(\''+esc(o.jobId)+'\',\''+esc(o.id)+'\');return false" title="Show the messages sent to this contact">👁 View</a></td><td style="white-space:normal;min-width:13rem"><div style="display:flex;flex-wrap:wrap;gap:.2rem">'+obActions(o.jobId,{id:o.id,status:'sent',touches:o.touches},max)+'</div></td></tr>';
       });
       h+='</tbody></table></div>';
     }
     var rep=d.replies||[];
     if(rep.length){
-      h+='<div style="font-weight:600;color:var(--tl);margin:.5rem 0 .2rem">Recent replies</div><div style="overflow-x:auto"><table class="dash-table" style="font-size:.62rem;width:100%"><thead><tr><th>Replied</th><th>Job</th><th>Client</th><th>Contact</th><th>Candidate offered</th><th>Note</th></tr></thead><tbody>';
-      rep.forEach(function(o){h+='<tr><td style="white-space:nowrap">'+(o.repliedAt?fmtDate(o.repliedAt):'')+'</td><td><a href="#" onclick="viewContractJob(\''+esc(o.jobId)+'\');return false">'+esc(o.title)+'</a></td><td>'+esc(o.company)+'</td><td>'+esc(o.contactName)+'</td><td>'+esc(o.candidate||'—')+'</td><td style="white-space:normal">'+esc(o.note||'')+'</td></tr>'});
+      h+='<div style="font-weight:600;color:var(--tl);margin:.5rem 0 .2rem">Recent replies</div><div style="overflow-x:auto"><table id="obRepTable" class="dash-table" style="font-size:.62rem;width:100%"><thead><tr><th>Replied</th><th>Job</th><th>Client</th><th>Contact</th><th>Candidate offered</th><th>Note</th></tr></thead><tbody>';
+      rep.forEach(function(o){h+='<tr><td data-s="'+esc(String(o.repliedAt||''))+'" style="white-space:nowrap">'+(o.repliedAt?fmtDate(o.repliedAt):'')+'</td><td><a href="#" onclick="viewContractJob(\''+esc(o.jobId)+'\');return false">'+esc(o.title)+'</a></td><td>'+esc(o.company)+'</td><td>'+esc(o.contactName)+'</td><td>'+esc(o.candidate||'—')+'</td><td style="white-space:normal">'+esc(o.note||'')+'</td></tr>'});
       h+='</tbody></table></div>';
     }
     box.innerHTML=h;
+    obTableEnhance('obDueTable',[7]);obTableEnhance('obRepTable',[]);   // #713
   }catch(e){box.innerHTML='<div style="color:#DC2626;padding:.3rem">'+esc(e.message)+'</div>'}
 }
 // ===== #604 My Work — jobs assigned to me, next action, idle tracking =====
