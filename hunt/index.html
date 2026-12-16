@@ -2250,7 +2250,7 @@ async function saveJobPdf(i){
   kv('Job details',[
     ['Job ID',String(j._id||j.jobId||'')],['Source ID',j._id&&j.jobId&&String(j.jobId)!==String(j._id)?String(j.jobId):'—'],['Posted',j.dateRaw||j.datePosted?fmtDate(j.dateRaw||j.datePosted):'—'],['Source',val(j.source)],
     ['Company',val(j.company)],['Company type',val(j.companyType)],['Location',val(j.location)],['Company Country',val(j.detectedCountry)],
-    ['Job type',val(j.jobType)],['Remote',val(j.remote)],['Contract duration',val(j.contractDuration)+(j.contractToHire?' <span title="The client intends to convert the consultant to a permanent employee after the contract period. Needs a consultant resident in the job country who is open to conversion." style="font-size:.6rem;background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;border-radius:3px;padding:0 .3rem;font-weight:600">Contract-to-hire</span>':'')],['Engagement model',eng],
+    ['Job type',val(j.jobType)],['Remote',val(j.remote)],['Contract duration',val(j.contractDuration)+(j.contractToHire?' (contract-to-hire)':'')],['Engagement model',eng],
     ['Salary / Rate',val(j.salary)]].concat(isMarginRole()?[['Margin',j.margin!=null&&j.margin!==''?String(j.margin):'20% (default)']]:[]).concat([['Experience',val(j.experience)],['Eligibility',val(j.eligibility)],
     ['Contact',val(j.contact)],['Status',val(j.status)],['Owner',j.assignedTo?(j.assignedTo.name||j.assignedTo.email):'—'],['Posting link',val(j.applyLink)]
   ]));
