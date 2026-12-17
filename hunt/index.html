@@ -4162,7 +4162,7 @@ async function searchDbByCompanyAndType(company,jobType){
 }
 
 // #176: Contact Finder Popup
-var contactPopupHtml='<div id="contactPopup" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(10,20,40,.85);z-index:1000;justify-content:center;align-items:center"><div style="background:#fff;border-radius:8px;width:95%;max-width:620px;max-height:85vh;overflow-y:auto;padding:1.2rem;box-shadow:0 8px 30px rgba(0,0,0,.5)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem"><h3 style="margin:0;font-size:.85rem;color:var(--pri)" id="cfTitle">Manage Company</h3><button onclick="closeContactPopup()" style="background:none;border:none;font-size:1.2rem;cursor:pointer;color:var(--g5)">✕</button></div><div style="display:flex;gap:.3rem;flex-wrap:wrap;margin-bottom:.6rem"><button onclick="apolloSearch()" id="cfAutoBtn" style="padding:.3rem .8rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.65rem;cursor:pointer;font-family:DM Sans,sans-serif;font-weight:600">🔍 Auto-Discover Contacts</button><button onclick="enrichCompanyDetails()" id="cfEnrichBtn" style="padding:.3rem .8rem;background:#0F766E;color:#fff;border:none;border-radius:4px;font-size:.65rem;cursor:pointer;font-family:DM Sans,sans-serif;font-weight:600">⭐ Enrich Company Details</button></div><div id="cfCompanyDetails" style="margin-bottom:.6rem"></div><div id="cfCompanyInfo" style="font-size:.6rem;color:var(--g5);margin-bottom:.4rem"></div><div id="cfDiscovered" style="margin-bottom:.6rem"></div><div id="cfExisting" style="margin-bottom:.6rem"></div><div id="cfManualSearch" style="margin-bottom:.6rem"><div style="font-size:.65rem;color:var(--g5);margin-bottom:.3rem;font-weight:600">🔗 Manual LinkedIn Search:</div><div style="display:flex;flex-wrap:wrap;gap:.3rem" id="cfLinks"></div></div><div style="border-top:1px solid #e5e7eb;padding-top:.6rem"><div style="font-size:.65rem;color:var(--g5);margin-bottom:.4rem;font-weight:600">✏️ Add Contact — Enter name &amp; click Enrich to auto-fill from Apollo</div><div style="display:grid;grid-template-columns:1fr auto;gap:.4rem"><input id="cfName" placeholder="Full Name (e.g. John Smith)" style="padding:.3rem .5rem;border:1px solid #d1d5db;border-radius:4px;font-size:.7rem;font-family:DM Sans,sans-serif"><button onclick="enrichPerson()" id="cfEnrichPersonBtn" style="padding:.3rem .6rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer;font-family:DM Sans,sans-serif;font-weight:600">🔍 Enrich</button></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin-top:.4rem"><input id="cfDesignation" placeholder="Designation (e.g. CISO, HR Head)" style="padding:.3rem .5rem;border:1px solid #d1d5db;border-radius:4px;font-size:.7rem;font-family:DM Sans,sans-serif"><input id="cfEmail" placeholder="Email" style="padding:.3rem .5rem;border:1px solid #d1d5db;border-radius:4px;font-size:.7rem;font-family:DM Sans,sans-serif"><input id="cfLinkedin" placeholder="LinkedIn URL (optional)" style="padding:.3rem .5rem;border:1px solid #d1d5db;border-radius:4px;font-size:.7rem;font-family:DM Sans,sans-serif"><select id="cfSource" style="padding:.3rem .5rem;border:1px solid #d1d5db;border-radius:4px;font-size:.7rem;font-family:DM Sans,sans-serif"><option value="Apollo.io">Apollo.io</option><option value="LinkedIn">LinkedIn</option><option value="Company Website">Company Website</option><option value="Manual">Manual</option></select></div><button onclick="addContact()" style="margin-top:.4rem;padding:.3rem .8rem;background:var(--ac);color:#fff;border:none;border-radius:4px;font-size:.65rem;cursor:pointer;font-family:DM Sans,sans-serif;font-weight:600">💾 Save Contact</button></div><div id="cfStatus" style="font-size:.6rem;color:var(--pri);margin-top:.3rem"></div></div></div>';
+var contactPopupHtml='<div id="contactPopup" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(10,20,40,.85);z-index:1000;justify-content:center;align-items:center"><div style="background:#fff;border-radius:8px;width:95%;max-width:620px;max-height:85vh;overflow-y:auto;padding:1.2rem;box-shadow:0 8px 30px rgba(0,0,0,.5)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem"><h3 style="margin:0;font-size:.85rem;color:var(--pri)" id="cfTitle">Manage Company</h3><button onclick="closeContactPopup()" style="background:none;border:none;font-size:1.2rem;cursor:pointer;color:var(--g5)">✕</button></div><div style="display:flex;gap:.3rem;flex-wrap:wrap;margin-bottom:.6rem"><button onclick="apolloSearch()" id="cfAutoBtn" style="padding:.3rem .8rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.65rem;cursor:pointer;font-family:DM Sans,sans-serif;font-weight:600">🔍 Auto-Discover Contacts</button><button onclick="enrichCompanyDetails()" id="cfEnrichBtn" style="padding:.3rem .8rem;background:#0F766E;color:#fff;border:none;border-radius:4px;font-size:.65rem;cursor:pointer;font-family:DM Sans,sans-serif;font-weight:600">⭐ Enrich Company Details</button></div><div id="cfCompanyDetails" style="margin-bottom:.6rem"></div><div id="cfCompanyInfo" style="font-size:.6rem;color:var(--g5);margin-bottom:.4rem"></div><div id="cfDiscovered" style="margin-bottom:.6rem"></div><div id="cfExisting" style="margin-bottom:.6rem"></div><div id="cfManualSearch" style="margin-bottom:.6rem"><div style="font-size:.65rem;color:var(--g5);margin-bottom:.3rem;font-weight:600">🔗 Manual LinkedIn Search:</div><div style="display:flex;flex-wrap:wrap;gap:.3rem" id="cfLinks"></div></div><div style="border-top:1px solid #e5e7eb;padding-top:.6rem"><div style="font-size:.65rem;color:var(--g5);margin-bottom:.4rem;font-weight:600">✏️ Add Contact — Enter the name, choose where to look, and click Enrich</div><div style="display:grid;grid-template-columns:1fr auto auto;gap:.4rem"><input id="cfName" placeholder="Full Name (e.g. John Smith)" style="padding:.3rem .5rem;border:1px solid #d1d5db;border-radius:4px;font-size:.7rem;font-family:DM Sans,sans-serif"><select id="cfSource" onchange="cfSourceHint()" title="Where Enrich looks this person up. It is also saved as the source of the contact." style="padding:.3rem .5rem;border:1px solid #d1d5db;border-radius:4px;font-size:.7rem;font-family:DM Sans,sans-serif"><option value="Apollo.io">Apollo.io</option><option value="LinkedIn">LinkedIn</option><option value="Company Website">Company Website</option><option value="Manual">Manual</option></select><button onclick="enrichPerson()" id="cfEnrichPersonBtn" style="padding:.3rem .6rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer;font-family:DM Sans,sans-serif;font-weight:600">🔍 Enrich</button></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin-top:.4rem"><input id="cfDesignation" placeholder="Designation (e.g. CISO, HR Head)" style="padding:.3rem .5rem;border:1px solid #d1d5db;border-radius:4px;font-size:.7rem;font-family:DM Sans,sans-serif"><input id="cfEmail" placeholder="Email" style="padding:.3rem .5rem;border:1px solid #d1d5db;border-radius:4px;font-size:.7rem;font-family:DM Sans,sans-serif"><input id="cfLinkedin" placeholder="LinkedIn URL (optional)" style="padding:.3rem .5rem;border:1px solid #d1d5db;border-radius:4px;font-size:.7rem;font-family:DM Sans,sans-serif"></div><button onclick="addContact()" style="margin-top:.4rem;padding:.3rem .8rem;background:var(--ac);color:#fff;border:none;border-radius:4px;font-size:.65rem;cursor:pointer;font-family:DM Sans,sans-serif;font-weight:600">💾 Save Contact</button></div><div id="cfStatus" style="font-size:.6rem;color:var(--pri);margin-top:.3rem"></div></div></div>';
 // ========== APPLICATION SETTINGS ==========
 var GLOBAL_SETTINGS={dateFormat:'MM/DD/YYYY',timeZone:'America/New_York',timeFormat:'12h',perPage:25,defaultTab:'dash',autoEnrich:'on',defaultCompanyType:'Enterprise',nonCyberFilter:'strict',maxQueries:30};
 var USER_PREFS={dateFormat:'',timeZone:'',timeFormat:'',perPage:'',defaultTab:''};
@@ -8232,29 +8232,73 @@ function closeContactPopup(){
 }
 var contactsChangedInPopup=false;
 
+// #717: Enrich looks the person up in the source chosen in the list - Apollo, LinkedIn or the company website
+function cfSourceHint(){
+  var v=document.getElementById('cfSource').value,st=document.getElementById('cfStatus'),b=document.getElementById('cfEnrichPersonBtn');
+  if(b){b.disabled=v==='Manual';b.style.opacity=v==='Manual'?'.5':'1'}
+  if(st)st.textContent=v==='Apollo.io'?'Apollo: title, email and LinkedIn link (1 credit when an email is found).'
+    :v==='LinkedIn'?'LinkedIn: profile link and current title. LinkedIn does not give an email. Takes up to a minute.'
+    :v==='Company Website'?'Company website: reads the contact, about and team pages for this person\'s title and email. No credits.'
+    :'Manual: type the details and click Save.';
+}
+function cfLiSearchLink(name){return '<a href="https://www.linkedin.com/search/results/people/?keywords='+encodeURIComponent(name+' '+cfCompany)+'" target="_blank" rel="noopener">Open LinkedIn search ↗</a>'}
 async function enrichPerson(){
-  var name=document.getElementById('cfName').value.trim();
-  if(!name){document.getElementById('cfStatus').textContent='Enter a name first.';return}
+  var name=document.getElementById('cfName').value.trim(),st=document.getElementById('cfStatus');
+  if(!name){st.textContent='Enter a name first.';return}
+  var src=document.getElementById('cfSource').value;
+  if(src==='Manual'){st.textContent='Manual: type the details and click Save.';return}
   var btn=document.getElementById('cfEnrichPersonBtn');
   btn.textContent='⏳...';btn.disabled=true;
-  document.getElementById('cfStatus').textContent='Looking up '+name+' at '+cfCompany+' via Apollo...';
+  var liIn=((document.getElementById('cfLinkedin')||{}).value||'').trim();
+  var call=function(b){return safeApiFetch('/.netlify/functions/apollo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})};
+  var fill=function(id,v){var el=document.getElementById(id);if(v&&el&&!el.value.trim())el.value=v};   // never overwrite what was typed
   try{
-    var liIn=(document.getElementById('cfLinkedin')||{}).value||'';   // #656: the LinkedIn URL is Apollo's strongest key — send it
-    var d=await safeApiFetch('/.netlify/functions/apollo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'matchPerson',name:name,company:cfCompany,domain:cfDomain,linkedinUrl:liIn.trim()})});
-    if(d.found){
-      document.getElementById('cfName').value=d.name||name;
-      if(d.designation)document.getElementById('cfDesignation').value=d.designation;
-      if(d.email)document.getElementById('cfEmail').value=d.email;
-      if(d.linkedin&&!liIn.trim())document.getElementById('cfLinkedin').value=d.linkedin;
-      var info=[];
-      if(d.designation)info.push(d.designation);
-      if(d.city||d.country)info.push([d.city,d.country].filter(Boolean).join(', '));
-      if(d.email)document.getElementById('cfStatus').innerHTML='✅ <strong>Found with email</strong> — '+esc(d.email)+(info.length?' · '+esc(info.join(' — ')):'')+'. Review and click Save.';
-      else document.getElementById('cfStatus').innerHTML='⚠️ <strong>Matched in Apollo but no email available</strong>'+(info.length?' — '+esc(info.join(' — ')):'')+(d.emailStatus?' (email status: '+esc(d.emailStatus)+')':'')+'. Add the email manually if you have it, then Save.';
+    if(src==='Company Website'){
+      st.textContent='Reading '+(cfDomain||'the company website')+' for '+name+'…';
+      var w=await call({action:'websitePerson',name:name,company:cfCompany,domain:cfDomain});
+      if(w.error)throw new Error(w.error);
+      if(w.detail&&!w.pagesRead){st.textContent='⚠️ '+w.detail;return}
+      fill('cfDesignation',w.designation);fill('cfEmail',w.email);
+      var extra=[];
+      if(w.suggestedEmail)extra.push('The site uses the pattern '+esc(w.pattern)+', so the address is probably <strong>'+esc(w.suggestedEmail)+'</strong> <a href="#" onclick="document.getElementById(\'cfEmail\').value=\''+esc(w.suggestedEmail)+'\';return false">use it</a> (a guess, not verified)');
+      if(w.siteEmails&&w.siteEmails.length)extra.push('general addresses on the site: '+esc(w.siteEmails.join(', ')));
+      if(w.found)st.innerHTML=(w.email?'✅ <strong>Found on the website with email</strong> — '+esc(w.email):'⚠️ <strong>Named on the website, no email shown</strong>')+(w.designation?' · '+esc(w.designation):'')+(w.page?' · <a href="'+esc(w.page)+'" target="_blank" rel="noopener">page ↗</a>':'')+(extra.length?'<br>'+extra.join('<br>'):'')+'<br>Review and click Save.';
+      else st.innerHTML='Not named on the '+w.pagesRead+' page'+(w.pagesRead===1?'':'s')+' read at '+esc(cfDomain)+'.'+(extra.length?'<br>'+extra.join('<br>'):'')+'<br>Try Apollo or LinkedIn, or enter the details manually.';
+    }else if(src==='LinkedIn'){
+      st.textContent='Searching LinkedIn for '+name+' at '+cfCompany+'… this can take up to a minute.';
+      var s0=await call({action:'linkedinPersonStart',name:name,company:cfCompany});
+      if(s0.error){st.innerHTML='⚠️ '+esc(s0.error)+'. '+cfLiSearchLink(name)+' and paste the profile link here.';return}
+      var res=null,t0=Date.now();
+      while(Date.now()-t0<75000){
+        await new Promise(function(r){setTimeout(r,4000)});
+        res=await call({action:'linkedinPersonResult',runId:s0.runId,datasetId:s0.datasetId,name:name,company:cfCompany});
+        if(!res.pending)break;
+        st.textContent='Searching LinkedIn for '+name+' at '+cfCompany+'… '+Math.round((Date.now()-t0)/1000)+'s';
+      }
+      if(!res||res.pending){st.innerHTML='⚠️ The LinkedIn search is taking too long. '+cfLiSearchLink(name)+' and paste the profile link here.';return}
+      if(res.error)throw new Error(res.error);
+      if(res.found){
+        fill('cfDesignation',res.designation);fill('cfLinkedin',res.linkedin);
+        st.innerHTML=(res.atCompany?'✅ <strong>Found on LinkedIn</strong>':'⚠️ <strong>A profile with this name was found, but '+esc(cfCompany)+' is not shown as the current company</strong> — check it')+(res.designation?' — '+esc(res.designation):'')+(res.company?' at '+esc(res.company):'')+(res.linkedin?' · <a href="'+esc(res.linkedin)+'" target="_blank" rel="noopener">profile ↗</a>':'')+'<br>LinkedIn gives no email. For the email, switch the list to Apollo.io and click Enrich again: the LinkedIn link makes Apollo\'s match more reliable.';
+      }else st.innerHTML='Not found: '+esc(res.detail||'no matching profile')+' '+cfLiSearchLink(name)+' and paste the profile link here.';
     }else{
-      document.getElementById('cfStatus').textContent='Person not found in Apollo. Enter details manually.';
+      st.textContent='Looking up '+name+' at '+cfCompany+' via Apollo...';   // #656: the LinkedIn URL is Apollo's strongest key — send it
+      var d=await call({action:'matchPerson',name:name,company:cfCompany,domain:cfDomain,linkedinUrl:liIn});
+      if(d.found){
+        document.getElementById('cfName').value=d.name||name;
+        if(d.designation)document.getElementById('cfDesignation').value=d.designation;
+        if(d.email)document.getElementById('cfEmail').value=d.email;
+        if(d.linkedin&&!liIn)document.getElementById('cfLinkedin').value=d.linkedin;
+        var info=[];
+        if(d.designation)info.push(d.designation);
+        if(d.city||d.country)info.push([d.city,d.country].filter(Boolean).join(', '));
+        if(d.email)st.innerHTML='✅ <strong>Found with email</strong> — '+esc(d.email)+(info.length?' · '+esc(info.join(' — ')):'')+'. Review and click Save.';
+        else st.innerHTML='⚠️ <strong>Matched in Apollo but no email available</strong>'+(info.length?' — '+esc(info.join(' — ')):'')+(d.emailStatus?' (email status: '+esc(d.emailStatus)+')':'')+'. Try Company Website for the email, or add it manually, then Save.';
+      }else{
+        st.textContent='Person not found in Apollo. Try LinkedIn or Company Website in the list, or enter details manually.';
+      }
     }
-  }catch(e){document.getElementById('cfStatus').textContent='Error: '+e.message}
+  }catch(e){st.textContent='Error: '+e.message}
   finally{btn.textContent='🔍 Enrich';btn.disabled=false}
 }
 async function addContact(){

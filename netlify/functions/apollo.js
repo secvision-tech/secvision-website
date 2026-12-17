@@ -23,6 +23,103 @@ exports.handler = async function(event) {
   try {
     var body = JSON.parse(event.body || '{}');
     var action = body.action;
+
+    // ===== #717: look a contact up in the source chosen in Add Contact =====
+    // ACTION: websitePerson - read the company's own website (home, contact, about, team pages) for the person:
+    // their title, their email, and the site's email pattern. No credits used.
+    if (action === 'websitePerson') {
+      var wName = String(body.name || '').trim(), wDom = String(body.domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[\/?#].*$/, '');
+      if (!wName) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'Name required' }) };
+      if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(wDom) || /^\d+(\.\d+){3}$/.test(wDom) || /(^|\.)(localhost|local|internal|lan)$/.test(wDom))
+        return { statusCode: 200, headers: hdrs, body: JSON.stringify({ found: false, detail: 'No company website is saved for this company. Add the website first, or choose another source.' }) };
+      var wPaths = ['', 'contact', 'contact-us', 'about', 'about-us', 'team', 'our-team', 'leadership', 'people', 'about/team', 'about/leadership', 'company/team'];
+      var wGet = async function (path) {
+        var ctl = new AbortController(), tm = setTimeout(function () { ctl.abort(); }, 4500);
+        try {
+          var r = await fetch('https://' + wDom + '/' + path, { redirect: 'follow', signal: ctl.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SecVisionBusinessHunt/1.0)', 'Accept': 'text/html' } });
+          if (!r.ok || !/html/i.test(r.headers.get('content-type') || '')) return null;
+          var h = (await r.text()).slice(0, 700000);
+          return { url: r.url || ('https://' + wDom + '/' + path), html: h };
+        } catch (e) { return null; } finally { clearTimeout(tm); }
+      };
+      var wPages = (await Promise.all(wPaths.map(wGet))).filter(Boolean);
+      if (!wPages.length) return { statusCode: 200, headers: hdrs, body: JSON.stringify({ found: false, detail: 'The website ' + wDom + ' could not be read (blocked, slow or not reachable).' }) };
+      var seenUrl = {}; wPages = wPages.filter(function (pg) { if (seenUrl[pg.url]) return false; seenUrl[pg.url] = 1; return true; });
+      var wText = function (h) {
+        return h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/gi, ' ').replace(/<a\b[^>]*href=["']mailto:([^"'?>]+)[^>]*>/gi, ' $1 | ').replace(/<[^>]+>/g, ' | ')
+          .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#64;|&commat;/g, '@').replace(/\s*\[at\]\s*|\s+\(at\)\s+/gi, '@').replace(/\s+/g, ' ');
+      };
+      var mailRx = /[a-z0-9][a-z0-9._%+-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi, base = wDom.split('.').slice(-2).join('.');
+      var parts = wName.replace(/^(dr|mr|ms|mrs)\.?\s+/i, '').split(/\s+/), first = parts[0].toLowerCase(), last = parts[parts.length - 1].toLowerCase();
+      var nameRx = new RegExp(parts.map(function (x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('[\\s|,.]+'), 'i');
+      var TITLE = /\b(chief|ceo|cto|cio|ciso|cfo|coo|president|founder|co-founder|owner|partner|principal|director|head|vp|vice president|manager|lead|recruiter|recruiting|talent|acquisition|sourcer|hr|human resources|officer|engineer|architect|analyst|consultant|specialist|executive|administrator|coordinator|advisor)\b/i;
+      var siteMails = {}, hit = null;
+      wPages.forEach(function (pg) {
+        var t = wText(pg.html);
+        (t.match(mailRx) || []).forEach(function (m) { m = m.toLowerCase().replace(/\.$/, ''); if (!/\.(png|jpe?g|gif|svg|webp|css|js)$/.test(m) && m.split('@')[1].indexOf(base) >= 0) siteMails[m] = 1; });
+        var nm = nameRx.exec(t);
+        if (nm && !(hit && hit.email)) {
+          var win = t.slice(Math.max(0, nm.index - 250), nm.index + nm[0].length + 350);
+          var after = t.slice(nm.index + nm[0].length, nm.index + nm[0].length + 160).split('|').map(function (x) { return x.trim().replace(/^[,\-–:]\s*/, ''); }).filter(Boolean);
+          var title = after.filter(function (x) { return x.length >= 3 && x.length <= 70 && TITLE.test(x) && !/@/.test(x); })[0] || '';
+          var near = (win.match(mailRx) || []).map(function (m) { return m.toLowerCase(); });
+          var mine = near.filter(function (m) { var l = m.split('@')[0]; return (last.length > 2 && l.indexOf(last) >= 0) || (first.length > 2 && l.indexOf(first) >= 0); })[0] || '';
+          hit = { page: pg.url, designation: title, email: mine };
+        }
+      });
+      var allMails = Object.keys(siteMails);
+      var generic = /^(info|contact|hello|sales|support|admin|careers?|jobs|hr|recruit(ing|ment)?|talent|office|team|enquir(y|ies)|inquir(y|ies)|marketing|press|media|billing|accounts?|help|service|noreply|no-reply|webmaster|privacy|legal)$/;
+      var personal = allMails.filter(function (m) { return !generic.test(m.split('@')[0]); });
+      // the site's own pattern, read from the personal addresses it publishes
+      var pattern = '', suggested = '';
+      if (!(hit && hit.email) && parts.length >= 2) {
+        var dom = (personal[0] || allMails[0] || ('x@' + wDom)).split('@')[1];
+        if (personal.some(function (m) { return /^[a-z]+\.[a-z]+$/.test(m.split('@')[0]); })) { pattern = 'first.last'; suggested = first + '.' + last + '@' + dom; }
+        else if (personal.some(function (m) { return /^[a-z]+_[a-z]+$/.test(m.split('@')[0]); })) { pattern = 'first_last'; suggested = first + '_' + last + '@' + dom; }
+      }
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({
+        found: !!hit, name: wName, designation: hit ? hit.designation : '', email: hit ? hit.email : '', page: hit ? hit.page : '',
+        pagesRead: wPages.length, siteEmails: allMails.filter(function (m) { return generic.test(m.split('@')[0]); }).slice(0, 4),
+        pattern: pattern, suggestedEmail: suggested.replace(/[^a-z0-9._@-]/g, '')
+      }) };
+    }
+
+    // ACTION: linkedinPersonStart / linkedinPersonResult - LinkedIn people search for "name company" (Apify actor).
+    // Gives the profile link and current title; LinkedIn does not give an email.
+    if (action === 'linkedinPersonStart' || action === 'linkedinPersonResult') {
+      var AT = process.env.APIFY_API_TOKEN, ACTOR = 'bebity~linkedin-premium-actor';
+      if (!AT) return { statusCode: 200, headers: hdrs, body: JSON.stringify({ error: 'LinkedIn search is not configured (APIFY_API_TOKEN not set)' }) };
+      if (action === 'linkedinPersonStart') {
+        var lName = String(body.name || '').trim(), lCo = String(body.company || '').trim();
+        if (!lName) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'Name required' }) };
+        var sr = await fetch('https://api.apify.com/v2/acts/' + ACTOR + '/runs?token=' + AT, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'get-profiles', keywords: [(lName + ' ' + lCo).trim()], limit: 5, profileFields: ['experience'] }) });
+        var sj = await sr.json().catch(function () { return {}; });
+        if (!(sj.data && sj.data.id)) return { statusCode: 200, headers: hdrs, body: JSON.stringify({ error: 'LinkedIn search could not be started' + (sj.error && sj.error.message ? ': ' + sj.error.message : ' (status ' + sr.status + ')') }) };
+        return { statusCode: 200, headers: hdrs, body: JSON.stringify({ runId: sj.data.id, datasetId: sj.data.defaultDatasetId }) };
+      }
+      if (!/^[A-Za-z0-9]{6,40}$/.test(String(body.runId || '')) || !/^[A-Za-z0-9]{6,40}$/.test(String(body.datasetId || ''))) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'runId and datasetId required' }) };
+      var st = await (await fetch('https://api.apify.com/v2/actor-runs/' + body.runId + '?token=' + AT)).json().catch(function () { return {}; });
+      var status = (st.data && st.data.status) || 'UNKNOWN';
+      if (status === 'RUNNING' || status === 'READY') return { statusCode: 200, headers: hdrs, body: JSON.stringify({ pending: true }) };
+      if (status !== 'SUCCEEDED') return { statusCode: 200, headers: hdrs, body: JSON.stringify({ found: false, detail: 'LinkedIn search did not finish (' + status + ').' }) };
+      var items = await (await fetch('https://api.apify.com/v2/datasets/' + body.datasetId + '/items?token=' + AT + '&format=json&limit=10')).json().catch(function () { return []; });
+      if (!Array.isArray(items)) items = [];
+      var want = String(body.name || '').toLowerCase().replace(/[^a-z ]/g, '').split(/\s+/).filter(Boolean), co = String(body.company || '').toLowerCase().replace(/\b(inc|llc|ltd|corp|corporation|group|technologies|solutions|the)\b|[^a-z0-9 ]/g, ' ').trim().split(/\s+/)[0] || '';
+      var best = null;
+      items.forEach(function (it) {
+        var full = ((it.firstName || '') + ' ' + (it.lastName || '')).trim() || it.fullName || it.name || '';
+        var fl = full.toLowerCase(); if (!want.length || !want.every(function (w) { return fl.indexOf(w) >= 0; })) return;
+        var exp = Array.isArray(it.experience) ? it.experience : [], cur = exp[0] || {};
+        var blob = ((it.headline || '') + ' ' + (cur.companyName || cur.company || '') + ' ' + (it.companyName || '')).toLowerCase();
+        var sc = (co && blob.indexOf(co) >= 0) ? 2 : 1;
+        if (!best || sc > best.sc) best = { sc: sc, name: full, designation: cur.title || it.headline || '', linkedin: it.linkedinUrl || it.url || '', company: cur.companyName || cur.company || '', atCompany: sc === 2, location: it.location || it.geoLocationName || '' };
+      });
+      if (!best) return { statusCode: 200, headers: hdrs, body: JSON.stringify({ found: false, detail: items.length ? 'LinkedIn returned ' + items.length + ' profile(s), none with this name.' : 'LinkedIn returned no profiles.' }) };
+      delete best.sc; best.found = true;
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify(best) };
+    }
+
     if (!APOLLO_KEY) return { statusCode: 500, headers: hdrs, body: JSON.stringify({ error: 'APOLLO_API_KEY not set' }) };
 
     // ACTION: searchPeople - find contacts at a company
