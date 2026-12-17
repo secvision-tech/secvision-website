@@ -7278,6 +7278,14 @@ async function safeMatchJson(r){
   }
 }
 
+// #719: whatever way a scoring run ends, the "Scoring more… target N evaluated" line is replaced -
+// with the counter when the server answered, or with a plain "did not finish" when it did not.
+function mcInfoDone(d){
+  var ci=document.getElementById('cacheInfo');if(!ci)return;
+  var btn=function(n){return ' <button onclick="scoreMoreCached()" style="padding:.1rem .45rem;background:#fff;color:#6C3FBF;border:1px solid #C4B5FD;border-radius:3px;font-size:.55rem;cursor:pointer;font-weight:600">Score '+n+' more cached</button>'};
+  if(d&&typeof d.evaluated==='number')ci.innerHTML='Evaluated '+(d.evaluated||0)+' of '+(d.cachedCount||0)+' cached profile'+((d.cachedCount||0)===1?'':'s')+' — '+(d.totalMatches||0)+' match'+((d.totalMatches||0)===1?'':'es')+' ≥'+matchThr()+'%.'+(d.unscoredLeft>0?btn(Math.min(50,d.unscoredLeft)):'');
+  else ci.innerHTML='<span style="color:#B45309">Scoring did not finish.</span> Profiles already scored are saved.'+btn(50);
+}
 async function runMatch(page,navOnly,force){
   if(force)matchState.force=true;            // #595c: an explicit Score-more keeps forcing until the run ends
   force=force||!!matchState.force;
@@ -7285,14 +7293,17 @@ async function runMatch(page,navOnly,force){
   if(page===0&&!navOnly)_matchRenderSig='';   // #464: fresh open must render even if results are identical
   matchState._navOnly=!!navOnly;   // #456: pure navigation — never score
   if(page===0)mjResetScoredFeed();   // #432: fresh run clears the live feed
-  if(!force&&!navOnly){matchState._lastEval=0;matchState._noProg=0;matchState._stop=false}   // #684
+  if(!force&&!navOnly){matchState._lastEval=0;matchState._noProg=0;matchState._stop=false;var ai0=document.getElementById('matchAddInfo');if(ai0)ai0.innerHTML=''}   // #684, #720
   var st=document.getElementById('matchStatus');
   st.textContent='⏳ Scoring cached consultant profiles...';
   if(force){var ci0=document.getElementById('cacheInfo');if(ci0)ci0.innerHTML='<span style="color:#6C3FBF;font-weight:600">⏳ Scoring more… target '+(matchState.evalCap||50)+' evaluated</span>';}   // #595c
   // #438: don't blank the results here — clearing on every polling tick made the popup
   // flash. The table is replaced only when new data actually renders (see renderMatches).
   try{
-    var r=await authFetch('/.netlify/functions/match-engine',{method:'POST',body:JSON.stringify({action:'matchCached',jobId:matchState.jobId,page:page,evalCap:matchState.evalCap||50,noScore:!!navOnly,forceScore:!!force,preferCountry:(document.getElementById('fetchCountry')||{}).value||''})});
+    var mcCtl=new AbortController(),mcTmo=setTimeout(function(){mcCtl.abort()},45000);   // #719
+    var r;
+    try{r=await authFetch('/.netlify/functions/match-engine',{method:'POST',signal:mcCtl.signal,body:JSON.stringify({action:'matchCached',jobId:matchState.jobId,page:page,evalCap:matchState.evalCap||50,noScore:!!navOnly,forceScore:!!force,preferCountry:(document.getElementById('fetchCountry')||{}).value||''})})}
+    finally{clearTimeout(mcTmo)}
     var d=await safeMatchJson(r);
     if(d&&d.poolDebug){window._lastPoolDebug=d.poolDebug;console.log('poolDebug',d.poolDebug);}
     // Sync the cap with the server's evaluated count — otherwise reopening the popup resets
@@ -7307,7 +7318,7 @@ async function runMatch(page,navOnly,force){
         setTimeout(function(){runMatch(page)},600);
         return;
       }
-      matchState._retries=0;matchState.force=false;
+      matchState._retries=0;matchState.force=false;mcInfoDone(null);   // #719
       st.innerHTML='⚠️ '+esc(d.error)+(d.retry?' <button onclick="matchState._retries=0;runMatch('+page+')" style="padding:.1rem .5rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer">Retry</button>':'');return;
     }
     matchState._retries=0;
@@ -7335,7 +7346,7 @@ async function runMatch(page,navOnly,force){
     }
     matchState.force=false;   // #595c: run finished (cap reached, nothing left, page filled without force)
     if(d.scoreError){   // #718: a scoring call failed - say why instead of silently showing the same counter
-      renderMatches(d);
+      renderMatches(d);mcInfoDone(d);   // #719
       var sn=(d.justScored&&d.justScored.length)||0,fc=d.failedCount||d.attempted||0;
       st.innerHTML='⚠️ <strong>Scoring did not complete.</strong> '+(sn?sn+' profile'+(sn===1?'':'s')+' scored, ':'')+fc+' could not be scored. Reason: <span style="color:#B91C1C">'+esc(d.scoreError)+'</span> <button onclick="scoreMoreCached()" style="padding:.1rem .5rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer">Try again</button>';
       return;
@@ -7368,7 +7379,7 @@ async function runMatch(page,navOnly,force){
     // #404: the Fetch More button lives in its own action bar and is always available.
     // Here we just report what the local cache produced.
     var ci=document.getElementById('cacheInfo');
-    if(ci&&page===0){
+    if(ci){   // #719: was first page only
       var txt='Evaluated '+(d.evaluated||0)+' of '+(d.cachedCount||0)+' cached profile'+((d.cachedCount||0)===1?'':'s')+' — '+(d.totalMatches||0)+' match'+((d.totalMatches||0)===1?'':'es')+' ≥'+matchThr()+'%.';
       // #565: show what THIS click scored, so below-threshold results are visible, not mysterious
       if(d.justScored&&d.justScored.length){
@@ -7389,7 +7400,11 @@ async function runMatch(page,navOnly,force){
         ci.innerHTML=txt+extra;   // #589
       }
     }
-  }catch(e){st.textContent='⚠️ Error: '+e.message}
+  }catch(e){   // #719: never leave the "Scoring more…" line behind
+    matchState.force=false;mcInfoDone(null);
+    var ab=e&&e.name==='AbortError';
+    st.innerHTML='⚠️ '+(ab?'The server did not answer within 45 seconds.':'Error: '+esc(e.message))+' <button onclick="scoreMoreCached()" style="padding:.1rem .5rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer">Try again</button>';
+  }
 }
 
 // #404: re-enable the always-present Fetch More button after a fetch finishes or fails
@@ -7498,7 +7513,10 @@ async function autoAddCandidates(refs){
       if(jm){jm.candidateCount=d.total;viewDirty=true}
     }
     // #402: tell the user what happened — 10 added per run, repeated runs accumulate
-    var st=document.getElementById('matchStatus');
+    // #720: this note has its own line. It used to replace the scoring status, so a warning or error from the
+    // scoring run was overwritten by "Added N candidates" and the run looked as if it had hung.
+    var stRun=document.getElementById('matchStatus'),st=document.getElementById('matchAddInfo');
+    if(!st&&stRun&&stRun.parentNode){st=document.createElement('div');st.id='matchAddInfo';st.style.cssText='font-size:.62rem;margin-top:.2rem';stRun.parentNode.insertBefore(st,stRun.nextSibling)}
     if(st&&d){
       if(d.added>0){
         st.innerHTML='✅ Added <strong>'+d.added+'</strong> candidate'+(d.added>1?'s':'')+' to this job (total '+d.total+').'
