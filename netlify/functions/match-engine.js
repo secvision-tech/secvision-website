@@ -1148,17 +1148,18 @@ exports.handler = async function (event) {
       //   (1) managed consultants (your bench) ALWAYS load — they are the proposable people;
       //   (2) same-country profiles ALWAYS load — the only ones an onsite job can use;
       //   (3) the general window fills the rest.
-      var mcFetches = [ cacheCol.find({ managed: true }).limit(1000).toArray() ];   // #642: bench is never truncated
+      var MC_PROJ = { projection: { 'resume.data': 0 } };   // #718: resume files are not needed for matching
+      var mcFetches = [ cacheCol.find({ managed: true }, MC_PROJ).limit(1000).toArray() ];   // #642: bench is never truncated
       // #535: the popup's From selector overrides which country gets priority scoring
       var mcPrefer = String(body.preferCountry || '').trim();
       var mcCountryForPool = mcPrefer || req.country;
       try {
         if (mcCountryForPool) {
           var cRe = new RegExp(mcCountryForPool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-          mcFetches.push(cacheCol.find({ $or: [ { country: cRe }, { location: cRe } ] }).limit(1500).toArray());   // #642
+          mcFetches.push(cacheCol.find({ $or: [ { country: cRe }, { location: cRe } ] }, MC_PROJ).limit(1500).toArray());   // #642
         }
       } catch (e) {}
-      mcFetches.push(cacheCol.find({}).sort({ fetchedAt: -1, _id: -1 }).limit(2500).toArray());   // #642: was 600 — profiles beyond that could never be scored
+      mcFetches.push(cacheCol.find({}, MC_PROJ).sort({ fetchedAt: -1, _id: -1 }).limit(2500).toArray());   // #642: was 600 — profiles beyond that could never be scored
       var mcParts = await Promise.all(mcFetches);
       var mcDbg = { pool: 0, prefer: mcPrefer || '', preferBatch: (mcParts[1] || []).length, newScored: 0, skippedCached: 0, firstTen: [] };
       var mcSeen = {}, cached = [];
@@ -1238,6 +1239,11 @@ exports.handler = async function (event) {
         }
       });
 
+      // #718: a profile whose scoring failed twice for this job waits at the back of the queue - otherwise a few
+      // profiles that always fail sit at the front, get picked on every pass, and "Score more" never advances
+      var mcFailN = function (p) { return ((p.matchFail || {})[req.jobId]) || 0; };
+      var mcRetryLater = toScore.filter(function (p) { return mcFailN(p) >= 2; });
+      if (mcRetryLater.length) toScore = toScore.filter(function (p) { return mcFailN(p) < 2; }).concat(mcRetryLater);
       // #456: pure page navigation — return existing scores, never start scoring.
       if (body.noScore) { toScore = []; }
       // Score the unscored ones — but CAP per request to stay under Netlify's 26s limit.
@@ -1253,7 +1259,7 @@ exports.handler = async function (event) {
       var SCORE_CAP = 16;   // #540: fewer clicks to verdicts
       var newlyScored = [];
       var moreToScore = false;
-      var scoreError = null;
+      var scoreError = null, failedCount = 0;   // #718
       var evaluated = preScored.length;   // cached scores already count toward the cap
 
       // Already have a full page from cache alone? Don't score anything new.
@@ -1301,7 +1307,12 @@ exports.handler = async function (event) {
           for (var b = 0; b < passing.length; b += SUB) chunks.push(passing.slice(b, b + SUB));
           var settled = await Promise.allSettled(chunks.map(function (ch) { return scoreProfilesBatch(req, ch, weights); }));
           for (var sbi = 0; sbi < settled.length; sbi++) {
-            if (settled[sbi].status !== 'fulfilled') { scoreError = String((settled[sbi].reason && settled[sbi].reason.message) || settled[sbi].reason).slice(0, 300); moreToScore = true; if (typeof mcDbg !== 'undefined') mcDbg.scoreErr = scoreError; continue; }
+            if (settled[sbi].status !== 'fulfilled') {
+              scoreError = String((settled[sbi].reason && settled[sbi].reason.message) || settled[sbi].reason).slice(0, 300); moreToScore = true; if (typeof mcDbg !== 'undefined') mcDbg.scoreErr = scoreError;
+              failedCount += chunks[sbi].length;
+              try { await cacheCol.updateMany({ _id: { $in: chunks[sbi].map(function (x) { return x._id; }) } }, { $inc: { ['matchFail.' + req.jobId]: 1 } }); } catch (ef) {}   // #718
+              continue;
+            }
             var llmScored = settled[sbi].value || [];
             for (var i = 0; i < llmScored.length; i++) {
               var r = llmScored[i];
@@ -1379,6 +1390,7 @@ exports.handler = async function (event) {
           unscoredLeft: unscoredLeft > 0 ? unscoredLeft : 0,
           moreToScore: keepScoring,          // frontend auto-continues ONLY on this
           stalled: stalled, attempted: attempted,   // #684
+          failedCount: failedCount,   // #718: profiles in this pass whose scoring call failed
           canScoreMore: canScoreMore,        // offer a manual "score more" instead
           needsTopUp: all.length < PAGE_SIZE && !keepScoring && !canScoreMore
         })

@@ -7334,6 +7334,12 @@ async function runMatch(page,navOnly,force){
       return;
     }
     matchState.force=false;   // #595c: run finished (cap reached, nothing left, page filled without force)
+    if(d.scoreError){   // #718: a scoring call failed - say why instead of silently showing the same counter
+      renderMatches(d);
+      var sn=(d.justScored&&d.justScored.length)||0,fc=d.failedCount||d.attempted||0;
+      st.innerHTML='⚠️ <strong>Scoring did not complete.</strong> '+(sn?sn+' profile'+(sn===1?'':'s')+' scored, ':'')+fc+' could not be scored. Reason: <span style="color:#B91C1C">'+esc(d.scoreError)+'</span> <button onclick="scoreMoreCached()" style="padding:.1rem .5rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer">Try again</button>';
+      return;
+    }
     if(d.stalled){   // #684: server attempted a batch and got nothing back — say so and offer a retry
       renderMatches(d);
       st.innerHTML='⚠️ The last scoring pass returned no usable scores for '+(d.attempted||0)+' profile'+((d.attempted||0)===1?'':'s')+' — stopped to avoid looping. <button onclick="scoreMoreCached()" style="padding:.1rem .5rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer">Try again</button>';
