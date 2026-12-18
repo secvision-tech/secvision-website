@@ -6774,6 +6774,37 @@ function ctAddBrief(){
   b.style.cssText='padding:.35rem .8rem;background:#0E7490;color:#fff;border:none;border-radius:4px;font-size:.72rem;cursor:pointer;font-weight:600';
   b.onclick=function(){try{roleBriefPdf()}catch(e){alert('Could not create the role brief: '+e.message)}};
   row.appendChild(b);
+  var c=document.createElement('button');c.textContent='📋 Copy short text (with brief)';   // #722
+  c.title='Copy a short LinkedIn message that points to the attached role brief, instead of the full text';
+  c.style.cssText='padding:.35rem .8rem;background:#fff;color:#0E7490;border:1px solid #0E7490;border-radius:4px;font-size:.72rem;cursor:pointer;font-weight:600';
+  c.onclick=function(){ctCopyShort(c)};row.appendChild(c);
+}
+// #722: the requirement rows of the consultant message as it stands in the window (including your edits) -
+// Job ID, Role, Client, Location, Work Mode, Technology, Skills, Experience and so on
+function ctDraftRows(){
+  var rows=[],pv=document.getElementById('ctPreview'),ta=document.getElementById('ctBody');
+  var LABEL=/^(job id|role|client|location|work mode|technolog|skills|key skills|experience|certification|compliance|engagement|contract|duration|start date|working hours|shift|domain|industry)/i;
+  if(pv)Array.prototype.forEach.call(pv.querySelectorAll('table tr'),function(tr){
+    if(tr.cells.length<2)return;var k=(tr.cells[0].innerText||'').trim().replace(/:$/,''),v=(tr.cells[1].innerText||'').trim();
+    if(k&&v&&k.length<=40)rows.push([k,v]);
+  });
+  if(!rows.length){
+    var txt=pv?pv.innerText:(ta?ta.value:(window._ctPlain||''));
+    String(txt||'').split('\n').forEach(function(line){
+      var m=/^\s*(?:[•\-*]\s*)?([A-Za-z][A-Za-z /&()-]{1,38}):\s+(\S.*)$/.exec(line);
+      if(m&&LABEL.test(m[1].trim()))rows.push([m[1].trim(),m[2].trim()]);
+    });
+  }
+  return rows.filter(function(r){return !/^(rate|salary|pay|budget|margin)/i.test(r[0])});
+}
+// Short LinkedIn text to send with the brief attached, so the message itself stays brief
+function ctCopyShort(btn){
+  var cx=window._ctCtx||{},j=cx.job||window._currentJobDoc||{},p=cx.profile||{};
+  var fn=p.name?String(p.name).replace(/^(dr|mr|ms|mrs)\.?\s+/i,'').split(/\s+/)[0]:'';
+  var wm=jobWorkMode(j),mode=wm==='remote'?'remote':(wm==='hybrid'?'hybrid':(wm==='onsite'?'on-site':''));
+  var where=wm==='remote'?(j.detectedCountry||''):(j.location||j.detectedCountry||'');
+  var t='Hi'+(fn?' '+fn:'')+',\n\nWe have a '+String(j.titleClean||j.title||'security')+' '+(j.contractToHire?'contract-to-hire':'contract')+' role'+(mode||where?' ('+[mode,where].filter(Boolean).join(', ')+')':'')+' that matches your profile. The details are in the attached one-page role brief.\n\nIf it interests you, could you share your resume, expected hourly rate and availability?\n\nBest regards,\n'+((curUser&&curUser.name)||'Sunil Shilimkar')+'\nSecVision Technologies';
+  navigator.clipboard.writeText(t).then(function(){btn.textContent='✅ Short text copied'},function(){alert(t)});
 }
 function roleBriefPdf(){
   var cx=window._ctCtx||{},j=cx.job||window._currentJobDoc||{},p=cx.profile||{};
@@ -6799,7 +6830,8 @@ function roleBriefPdf(){
   y=62;doc.setTextColor(30,41,59);doc.setFont('helvetica','bold');doc.setFontSize(19);
   var tl=doc.splitTextToSize(title,W-2*M);doc.text(tl,M,y);y+=tl.length*22-4;
   doc.setFont('helvetica','normal');doc.setFontSize(11.5);doc.setTextColor(71,85,105);
-  doc.text([mode,region,c2h?'Contract-to-hire':'Contract'].filter(Boolean).join('  ·  '),M,y+6);y+=24;
+  var locFull=clean(j.location)||region;   // #722: the brief now shows the location as the message does
+  doc.text([mode,locFull,c2h?'Contract-to-hire':'Contract'].filter(Boolean).join('  ·  '),M,y+6);y+=24;
   if(p&&p.name){doc.setFontSize(9.5);doc.setTextColor(100,116,139);doc.text('Prepared for '+String(p.name)+'  ·  '+fmtDate(new Date()),M,y);y+=14}
   var kv=function(head,rows){
     rows=rows.filter(function(r){return r[1]});if(!rows.length)return;
@@ -6813,20 +6845,27 @@ function roleBriefPdf(){
       styles:{fontSize:9.8,cellPadding:4.5,textColor:[30,41,59],lineColor:[226,232,240]},margin:{left:M,right:M}});
     y=doc.lastAutoTable.finalY+10;
   };
-  kv('The role',[
-    ['Role',title],
-    ['Client',client.charAt(0).toUpperCase()+client.slice(1)+' (name shared after your consent)'],
-    ['Work mode',mode||'To be confirmed'],
-    ['Location',region],
-    ['Engagement',(c2h?'Contract-to-hire: the client intends to convert to a permanent role after the contract period':'Contract')+(dur?' · '+dur:'')],
-    ['Experience',clean(j.experience)]
-  ]);
-  kv('What the role needs',[
-    ['Key skills',safe(clean(j.skills))?clean(j.skills):''],
-    ['Technologies / tools',safe(clean(j.tools))?clean(j.tools):''],
-    ['Certifications',clean(j.certifications)],
-    ['Compliance / frameworks',clean(j.compliance)]
-  ]);
+  var dr=ctDraftRows().filter(function(r){return safe(r[1])});
+  if(dr.length>=3){
+    // same rows as the message, so the two never disagree
+    if(!dr.some(function(r){return /^job id/i.test(r[0])}))dr.unshift(['Job ID',String(j._id||j.jobId||'')]);
+    if(!dr.some(function(r){return /^(engagement|contract)/i.test(r[0])}))dr.push(['Engagement',(c2h?'Contract-to-hire: the client intends to convert to a permanent role after the contract period':'Contract')+(dur?' · '+dur:'')]);
+    kv('The role',dr);
+  }else{
+    kv('The role',[
+      ['Job ID',String(j._id||j.jobId||'')],
+      ['Role',title],
+      ['Client',client.charAt(0).toUpperCase()+client.slice(1)],
+      ['Location',locFull],
+      ['Work mode',mode||'To be confirmed'],
+      ['Technology',safe(clean(j.tools))?clean(j.tools):''],
+      ['Skills',safe(clean(j.skills))?clean(j.skills):''],
+      ['Experience',clean(j.experience)],
+      ['Certifications',clean(j.certifications)],
+      ['Compliance',clean(j.compliance)],
+      ['Engagement',(c2h?'Contract-to-hire: the client intends to convert to a permanent role after the contract period':'Contract')+(dur?' · '+dur:'')]
+    ]);
+  }
   var resp=(Array.isArray(j.responsibilities)?j.responsibilities:[]).map(function(x){return String(x||'').trim()}).filter(function(x){return x&&safe(x)&&x.length<=220}).slice(0,6);
   list('Main responsibilities',resp,false);
   list('Our process',[
