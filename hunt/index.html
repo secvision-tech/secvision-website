@@ -6533,6 +6533,7 @@ async function _aiDraft(kind,job,profile,fallbackFn){
       if(to){d.html=ctGreet(d.html);d.body=ctGreet(d.body)}
       _ctModalRich(kind==='client'?'✉️ Contact Client — '+(job.company||'')+(to?' — '+to.name:''):'✉️ Contact Consultant'+(profile&&profile.name?' — '+profile.name:''),d.subject||'',d.html||'',d.body||'',to?((to.email&&to.email!=='N/A')?to.email:''):((profile&&profile.email&&/@/.test(profile.email))?profile.email:''));
       if(to)ctAddLog();
+      if(kind==='consultant')ctAddBrief();   // #721
       return true}
   }catch(e){}
   return false;
@@ -6763,6 +6764,92 @@ async function contactClient(ci){
   _ctModal('✉️ Contact Client — '+(j.company||'')+(to?' — '+to.name:''),'RE: '+(j.title||'Requirement')+' — two ways we can help',ctGreet(body),(to&&to.email&&to.email!=='N/A')?to.email:'');
   ctAddLog();
 }
+// ===== #721 Role brief PDF: a one-page summary of the role for a consultant who asks to know more =====
+// Deliberately leaves out the client name, the town, the posted rate, the job number and the posting link.
+function ctAddBrief(){
+  var ov=document.getElementById('ctOverlay');if(!ov||document.getElementById('ctBriefBtn'))return;
+  var row=ov.firstElementChild&&ov.firstElementChild.lastElementChild;if(!row)return;
+  var b=document.createElement('button');b.id='ctBriefBtn';b.textContent='📄 Role brief PDF';
+  b.title='Download a one-page role brief to attach when the consultant asks for more detail. It has no client name, town, rate or posting link.';
+  b.style.cssText='padding:.35rem .8rem;background:#0E7490;color:#fff;border:none;border-radius:4px;font-size:.72rem;cursor:pointer;font-weight:600';
+  b.onclick=function(){try{roleBriefPdf()}catch(e){alert('Could not create the role brief: '+e.message)}};
+  row.appendChild(b);
+}
+function roleBriefPdf(){
+  var cx=window._ctCtx||{},j=cx.job||window._currentJobDoc||{},p=cx.profile||{};
+  var doc=new jspdf.jsPDF({orientation:'portrait',unit:'pt',format:'a4'});
+  var W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),M=44,y=0;
+  var co=String(j.company||'').trim().replace(/[,\s]+(inc|llc|llp|ltd|limited|corp|corporation|group|co|plc|gmbh|pvt)\.?$/i,'').trim(),coRx=co.length>2?new RegExp(co.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i'):null;
+  var clean=function(v){v=Array.isArray(v)?v.filter(Boolean).join(', '):String(v||'');return (v&&!/^(see details|not specified|not disclosed|n\/a|unknown)$/i.test(v.trim()))?v.trim():''};
+  var safe=function(t){return coRx?!coRx.test(String(t||'')):true};   // nothing that names the client
+  var title=clean(j.titleClean||j.title)||'Security role';if(!safe(title))title=title.replace(coRx,'').replace(/\s+(at|@|-|–)\s*$/,'').trim()||'Security role';
+  var wm=jobWorkMode(j),mode=wm==='remote'?'Remote':(wm==='hybrid'?'Hybrid':(wm==='onsite'?'On-site':''));
+  var country=clean(j.detectedCountry||j.country);
+  var parts=String(j.location||'').split(',').map(function(x){return x.trim()}).filter(Boolean);
+  var state=(parts.length>=2&&!/remote|hybrid/i.test(parts[parts.length-1])&&parts[parts.length-1].toLowerCase()!==country.toLowerCase())?parts[parts.length-1]:'';   // region only - never the town
+  var region=[state,country].filter(Boolean).join(', ')||'To be confirmed';
+  var ind=clean(j.industry||j.companyIndustry),hide=/staffing|recruit|talent|employment|human resources|outsourc|consult/i;
+  var client=(country?country+'-based ':'')+((ind&&!hide.test(ind)&&ind.length<=40)?ind.toLowerCase()+' company':'client');
+  var c2h=!!j.contractToHire;
+  var dur=clean(j.contractDuration);
+  // header
+  doc.setFillColor(14,116,144);doc.rect(0,0,W,34,'F');
+  doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.text('SecVision Technologies LLP  ·  Role Brief',M,21);
+  doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('Confidential',W-M,21,{align:'right'});
+  y=62;doc.setTextColor(30,41,59);doc.setFont('helvetica','bold');doc.setFontSize(19);
+  var tl=doc.splitTextToSize(title,W-2*M);doc.text(tl,M,y);y+=tl.length*22-4;
+  doc.setFont('helvetica','normal');doc.setFontSize(11.5);doc.setTextColor(71,85,105);
+  doc.text([mode,region,c2h?'Contract-to-hire':'Contract'].filter(Boolean).join('  ·  '),M,y+6);y+=24;
+  if(p&&p.name){doc.setFontSize(9.5);doc.setTextColor(100,116,139);doc.text('Prepared for '+String(p.name)+'  ·  '+fmtDate(new Date()),M,y);y+=14}
+  var kv=function(head,rows){
+    rows=rows.filter(function(r){return r[1]});if(!rows.length)return;
+    doc.autoTable({startY:y,head:[[{content:head,colSpan:2,styles:{fillColor:[14,116,144],textColor:255,fontStyle:'bold',fontSize:10.5}}]],body:rows,theme:'grid',
+      styles:{fontSize:9.8,cellPadding:5,valign:'top',textColor:[30,41,59],lineColor:[226,232,240]},columnStyles:{0:{cellWidth:130,fontStyle:'bold',fillColor:[248,250,252]},1:{cellWidth:W-2*M-130}},margin:{left:M,right:M}});
+    y=doc.lastAutoTable.finalY+10;
+  };
+  var list=function(head,items,numbered){
+    items=items.filter(Boolean);if(!items.length)return;
+    doc.autoTable({startY:y,head:[[head]],body:items.map(function(t,i){return [(numbered?(i+1)+'.  ':'•  ')+t]}),theme:'grid',headStyles:{fillColor:[14,116,144],textColor:255,fontSize:10.5},
+      styles:{fontSize:9.8,cellPadding:4.5,textColor:[30,41,59],lineColor:[226,232,240]},margin:{left:M,right:M}});
+    y=doc.lastAutoTable.finalY+10;
+  };
+  kv('The role',[
+    ['Role',title],
+    ['Client',client.charAt(0).toUpperCase()+client.slice(1)+' (name shared after your consent)'],
+    ['Work mode',mode||'To be confirmed'],
+    ['Location',region],
+    ['Engagement',(c2h?'Contract-to-hire: the client intends to convert to a permanent role after the contract period':'Contract')+(dur?' · '+dur:'')],
+    ['Experience',clean(j.experience)]
+  ]);
+  kv('What the role needs',[
+    ['Key skills',safe(clean(j.skills))?clean(j.skills):''],
+    ['Technologies / tools',safe(clean(j.tools))?clean(j.tools):''],
+    ['Certifications',clean(j.certifications)],
+    ['Compliance / frameworks',clean(j.compliance)]
+  ]);
+  var resp=(Array.isArray(j.responsibilities)?j.responsibilities:[]).map(function(x){return String(x||'').trim()}).filter(function(x){return x&&safe(x)&&x.length<=220}).slice(0,6);
+  list('Main responsibilities',resp,false);
+  list('Our process',[
+    'You share your resume, expected rate, availability and work authorization.',
+    'We prepare a profile without your contact details. You review it and give written consent for this specific role.',
+    'A short technical discussion with SecVision.',
+    'Client interview, then the engagement.'
+  ],true);
+  var needs=['Current resume','Expected hourly rate','Availability or notice period','Work authorization'+(country?' in '+country:'')];
+  if(c2h)needs.push('Whether you are open to conversion to a permanent role');
+  list('What we need from you',needs,false);
+  // closing lines
+  if(y>H-96){doc.addPage();y=60}
+  doc.setFont('helvetica','normal');doc.setFontSize(9.5);doc.setTextColor(71,85,105);
+  doc.text(doc.splitTextToSize('There are no fees to you at any stage. Your profile is presented only for this role and only with your consent.',W-2*M),M,y+6);y+=30;
+  doc.setFont('helvetica','bold');doc.setTextColor(30,41,59);doc.setFontSize(10);
+  doc.text(((curUser&&curUser.name)||'Sunil Shilimkar')+'  ·  SecVision Technologies LLP, Pune, India',M,y+4);
+  doc.setFont('helvetica','normal');doc.setTextColor(71,85,105);doc.setFontSize(9.5);
+  doc.text(((curUser&&curUser.username)||'sunil@secvisiontech.com')+'  ·  secvisiontech.com',M,y+18);
+  var n=doc.getNumberOfPages();
+  for(var i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(148,163,184);doc.text('Reference '+String(j._id||j.jobId||'').slice(-8)+'  ·  SecVision Technologies LLP  ·  Confidential',M,H-22);doc.text('Page '+i+' of '+n,W-M,H-22,{align:'right'})}
+  doc.save('SecVision_Role_Brief_'+title.replace(/[^\w]+/g,'_').replace(/^_|_$/g,'').slice(0,50)+'_'+new Date().toISOString().slice(0,10)+'.pdf');
+}
 function ctAddLog(){   // #701: one click to record the message in Client Outreach (#700)
   var ov=document.getElementById('ctOverlay'),to=window._ctTo;if(!ov||!to||document.getElementById('ctLogBtn'))return;
   var row=ov.firstElementChild&&ov.firstElementChild.lastElementChild;if(!row)return;
@@ -6802,6 +6889,7 @@ async function contactConsultant(sid){
    +'\n\nIf this interests you, could you please share:\n'+asks.map(function(a,i){return (i+1)+'. '+a.charAt(0).toUpperCase()+a.slice(1)}).join('\n')
    +'\n\nNo fees to you at any stage; engagement-by-engagement, non-exclusive.\n\nBest regards,\nSunil Shilimkar\nBusiness Head, SecVision Technologies LLP\nsunil@secvisiontech.com | www.secvisiontech.com\nPune, India';
   _ctModal('✉️ Contact Consultant'+(p.name?' — '+p.name:''),'Contract opportunity: '+(j.title||'Security role')+' ('+(wm==='remote'?'remote':(wm==='hybrid'?'hybrid':'on-site')+(j.location?', '+j.location:''))+((j.detectedCountry||j.country)?', '+esc(j.detectedCountry||j.country)+' client':'')+')',body,em);
+  window._ctCtx={kind:'consultant',job:j,profile:p};ctAddBrief();   // #721
 }
 var _rvList=[],_rvSort='new';
 async function openReviewPending(){
