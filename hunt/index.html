@@ -2287,7 +2287,7 @@ async function saveJobPdf(i){
       // #650: match rationale per candidate (same text as Match Profiles)
       var withReason=cands.filter(function(c){return c.reason});
       if(withReason.length){
-        doc.autoTable({startY:y,head:[['Candidate','Match rationale']],body:withReason.map(function(c){return [c.name||'',String(c.reason).slice(0,400)+((c.flags&&c.flags.length)?'  ⚑ '+c.flags.join(' · '):'')]}),
+        doc.autoTable({startY:y,head:[['Candidate','Match rationale']],body:withReason.map(function(c){var pdfTxt=function(t){return String(t||'').replace(/[\u2691\u26A0\uFE0F]/g,'').replace(/[\u2013\u2014]/g,'-').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/\u2265/g,'>=').replace(/\u2264/g,'<=').replace(/[^\x20-\x7E\xA0-\xFF]/g,' ').replace(/\s{2,}/g,' ').trim()};return [pdfTxt(c.name),pdfTxt(String(c.reason).slice(0,400))+((c.flags&&c.flags.length)?' | Note: '+pdfTxt(c.flags.join('; ')):'')]}),
           theme:'grid',headStyles:{fillColor:[108,63,191],textColor:255,fontSize:9.5},styles:{fontSize:8.5,cellPadding:3.5,textColor:[30,41,59],lineColor:[226,232,240]},columnStyles:{0:{cellWidth:120}},margin:{left:M,right:M}});
       }
       y=doc.lastAutoTable.finalY+10;
