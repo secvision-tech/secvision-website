@@ -1855,11 +1855,15 @@ exports.handler = async (event) => {
       if (!assigneeEmail) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'assigneeEmail required' }) };
       var aUser = await db.collection('users').findOne({ email: new RegExp('^' + assigneeEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') });
       if (!aUser) return { statusCode: 400, headers: hdrs, body: JSON.stringify({ error: 'No such user: ' + assigneeEmail }) };
+      // #728: already assigned to this person - nothing to do, and no second "Assigned to" entry in the history
+      if (ajDoc.assignedTo && String(ajDoc.assignedTo.email || '').toLowerCase() === String(aUser.email || '').toLowerCase())
+        return { statusCode: 200, headers: hdrs, body: JSON.stringify({ assigned: true, unchanged: true, assignedTo: ajDoc.assignedTo }) };
+      var prevAj = ajDoc.assignedTo && (ajDoc.assignedTo.name || ajDoc.assignedTo.email);
       var assignment = { email: aUser.email, name: aUser.name || '', role: aUser.role || '',
         assignedBy: authUser.email, assignedAt: new Date() };
       await col.updateOne({ _id: ajDoc._id }, {
         $set: { assignedTo: assignment },
-        $push: { comments: { text: 'Assigned to ' + (aUser.name || aUser.email) + ' (' + (aUser.role || 'user') + ')',
+        $push: { comments: { text: (prevAj ? 'Reassigned from ' + prevAj + ' to ' : 'Assigned to ') + (aUser.name || aUser.email) + ' (' + (aUser.role || 'user') + ')',
           author: authUser.email, system: true, createdAt: new Date() } }
       });
       return { statusCode: 200, headers: hdrs, body: JSON.stringify({ assigned: true, assignedTo: assignment }) };

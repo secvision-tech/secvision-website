@@ -2105,6 +2105,7 @@ async function loadJobActivity(jid){
 }
 function renderJobActivity(assignedTo,comments){
   var box=document.getElementById('jobAssignBox');if(!box)return;
+  window._jaCurrent=(assignedTo&&assignedTo.email)?String(assignedTo.email).toLowerCase():'';   // #728
   var ro=mjFromConsultant;                   // #439: read-only from Match Jobs
   var canAssign=CAP.canEditFields&&!ro;      // manager+ assign
   var h='';
@@ -2152,9 +2153,10 @@ async function jaFillAssignees(){
   }
   _jaAssignees.forEach(function(u){
     var o=document.createElement('option');o.value=u.email;
-    o.textContent=(u.name||u.email)+(u.role?' — '+u.role:'');
+    o.textContent=(u.name||u.email)+(u.role?' — '+u.role:'')+((window._jaCurrent&&String(u.email).toLowerCase()===window._jaCurrent)?' (assigned)':'');
     sel.appendChild(o);
   });
+  var ab=document.getElementById('jaAssignBtn');if(ab&&window._jaCurrent)ab.textContent='Reassign';   // #728
 }
 // #726: show what is happening while an assignment is being saved
 function jaBusy(text,btnId,btnText){
@@ -2167,15 +2169,20 @@ function jaBusy(text,btnId,btnText){
 async function jaAssign(){
   var sel=document.getElementById('jaAssigneeSel');
   if(!sel||!sel.value)return;
-  var who=(sel.options[sel.selectedIndex].textContent||sel.value).replace(/\s+—\s+.*$/,'');
-  jaBusy('⏳ Assigning to '+who+'…','jaAssignBtn','Assigning…');
+  var who=(sel.options[sel.selectedIndex].textContent||sel.value).replace(/\s+—\s+.*$/,'').replace(/\s*\(assigned\)$/,'');
+  var idle=window._jaCurrent?'Reassign':'Assign';
+  if(window._jaCurrent&&String(sel.value).toLowerCase()===window._jaCurrent){   // #728: same person - do nothing
+    var m0=document.getElementById('jaBusy');if(m0){m0.style.color='#B45309';m0.textContent='Already assigned to '+who+'.'}
+    return;
+  }
+  jaBusy('⏳ '+(window._jaCurrent?'Reassigning':'Assigning')+' to '+who+'…','jaAssignBtn',window._jaCurrent?'Reassigning…':'Assigning…');
   try{
     var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'assignJob',jobId:_jaJobId,assigneeEmail:sel.value})});
     var d=await r.json();
-    if(d.error){jaBusy('','jaAssignBtn','Assign');var m=document.getElementById('jaBusy');if(m){m.style.color='#DC2626';m.textContent='Not assigned: '+d.error}return}
+    if(d.error){jaBusy('','jaAssignBtn',idle);var m=document.getElementById('jaBusy');if(m){m.style.color='#DC2626';m.textContent='Not assigned: '+d.error}return}
     await loadJobActivity(_jaJobId);   // the panel is redrawn, now showing the new assignee
     if(document.getElementById('mwTable')&&_mwData)loadMyWork();   // #604: keep My Work in sync
-  }catch(e){jaBusy('','jaAssignBtn','Assign');var m2=document.getElementById('jaBusy');if(m2){m2.style.color='#DC2626';m2.textContent='Not assigned: '+e.message}}
+  }catch(e){jaBusy('','jaAssignBtn',idle);var m2=document.getElementById('jaBusy');if(m2){m2.style.color='#DC2626';m2.textContent='Not assigned: '+e.message}}
 }
 async function jaUnassign(){
   var ub=document.getElementById('jaUnassignBtn');
