@@ -7729,6 +7729,56 @@ function candDetailRow(c,cols){
 function candToggleDetail(sid,btn){var r=document.querySelector('tr.cand-detail[data-for="'+sid+'"]');if(!r)return;var open=r.style.display==='none';r.style.display=open?'':'none';btn.textContent=open?'▾':'▸'}
 // #692: widen the job popup only while it holds saved matched candidates
 function detSizeBox(wide){var bx=document.getElementById('detBox');if(bx)bx.classList.toggle('dm-wide',!!wide)}
+// ===== #724 Matched Candidates: a search box under each column heading =====
+// Text columns match any part of the value. Match and Exp take a number: 70 (means 70 or more), >=70, <80, 70-85, =75.
+window._candColF=window._candColF||{};
+function candColFActive(){var f=window._candColF||{};return Object.keys(f).some(function(k){return String(f[k]||'').trim()})}
+function candColFInput(key,v){
+  window._candColF[key]=v;
+  clearTimeout(_candFilterTimer);
+  _candFilterTimer=setTimeout(function(){
+    window._candPage=1;var b=document.getElementById('candCF_'+key),pos=b?b.selectionStart:0;
+    loadJobCandidates();
+    setTimeout(function(){var nb=document.getElementById('candCF_'+key);if(nb){nb.focus();try{nb.setSelectionRange(pos,pos)}catch(e){}}},140);
+  },400);
+}
+function candColFClear(){window._candColF={};window._candFilterVal='';window._candPage=1;loadJobCandidates()}
+function candNumTest(expr,val){
+  expr=String(expr||'').replace(/[%y\s]/gi,'');if(!expr)return true;
+  var m;
+  if((m=/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/.exec(expr)))return val>=+m[1]&&val<=+m[2];
+  if((m=/^(>=|<=|>|<|=)?(\d+(?:\.\d+)?)$/.exec(expr))){var n=+m[2];switch(m[1]||'>='){case '>=':return val>=n;case '<=':return val<=n;case '>':return val>n;case '<':return val<n;default:return Math.round(val)===Math.round(n)}}
+  return true;   // not a number yet (still typing): do not hide everything
+}
+function candColFApply(list){
+  var f=window._candColF||{},has=function(k){return String(f[k]||'').trim()};
+  if(!candColFActive())return list;
+  var inc=function(hay,k){return String(hay||'').toLowerCase().indexOf(has(k).toLowerCase())>=0};
+  return list.filter(function(c){
+    if(has('overall')&&!candNumTest(f.overall,Math.round(c.overall||0)))return false;
+    if(has('exp')&&!candNumTest(f.exp,c.yearsExperience||0))return false;
+    if(has('name')&&!inc(c.name,'name'))return false;
+    if(has('role')&&!inc(enRole(c)+' '+(c.currentRole||c.headline||''),'role'))return false;
+    if(has('loc')&&!inc(enLoc(c)+' '+(c.location||'')+' '+(c.country||''),'loc'))return false;
+    if(has('type')&&!inc(c.engagementType,'type'))return false;
+    if(has('stage')&&!inc(c.stage||'Shortlisted','stage'))return false;
+    return true;
+  });
+}
+function candFilterRow(){
+  var f=window._candColF||{};
+  var cell=function(key,ph,tip){return '<th style="padding:.15rem .2rem;overflow:visible"><input id="candCF_'+key+'" value="'+esc(f[key]||'')+'" placeholder="'+ph+'" title="'+tip+'" oninput="candColFInput(\''+key+'\',this.value)" onclick="event.stopPropagation()" style="width:100%;box-sizing:border-box;padding:.14rem .25rem;font-size:.58rem;font-weight:400;border:1px solid '+(String(f[key]||'').trim()?'#0E7490':'var(--g100)')+';border-radius:3px;background:#fff"></th>'};
+  var numTip='A number means that value or more. Also: >=70, <80, 70-85, =75';
+  return '<tr style="background:#F8FAFC"><th></th>'
+    +cell('overall','≥ %','Match %. '+numTip)
+    +cell('name','name','Name contains')
+    +cell('role','role','Role contains')
+    +cell('exp','≥ y','Years of experience. '+numTip)
+    +cell('loc','location','Location or country contains')
+    +cell('type','type','Engagement type contains, e.g. contract')
+    +cell('stage','stage','Stage contains, e.g. contacted')
+    +'<th style="text-align:center;overflow:visible">'+(candColFActive()||window._candFilterVal?'<button onclick="candColFClear()" title="Clear all filters" style="padding:.1rem .4rem;border:1px solid var(--g2);background:#fff;border-radius:3px;font-size:.55rem;cursor:pointer;font-weight:400">✕ Clear</button>':'')+'</th></tr>';
+}
 async function loadJobCandidates(){
   var wrap=document.getElementById('jobCandidates');if(!wrap||!jobCandidatesJobId)return;
   wrap.innerHTML='<div style="font-size:.62rem;color:var(--g5)">Loading matched candidates...</div>';
@@ -7742,18 +7792,26 @@ async function loadJobCandidates(){
       var _cf=window._candFilterVal.toLowerCase();
       list=list.filter(function(cc){return ((cc.name||'')+' '+enRole(cc)+' '+(cc.currentRole||cc.headline||'')+' '+enLoc(cc)+' '+(cc.location||'')+' '+(cc.country||'')+' '+(cc.engagementType||'')+' '+(cc.pipelineStatus||'')).toLowerCase().indexOf(_cf)>=0});
     }
+    list=candColFApply(list);   // #724
     var _cs=window._candSort||{key:'overall',dir:-1};
     var _cv=function(cc){switch(_cs.key){case 'overall':return cc.overall||0;case 'name':return (cc.name||'').toLowerCase();case 'role':return (cc.currentRole||cc.headline||'').toLowerCase();case 'exp':return cc.yearsExperience||0;case 'loc':return ((cc.location||cc.country||'')+'').toLowerCase();case 'type':return (cc.engagementType||'').toLowerCase();case 'stage':return (cc.stage||'').toLowerCase();default:return cc.overall||0}};
     list=list.slice().sort(function(a,b){var av=_cv(a),bv=_cv(b);return (av<bv?-1:(av>bv?1:0))*_cs.dir});
     var header='<div style="border-top:2px solid var(--g2);padding-top:.7rem">'
       +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.4rem">'
-      +'<div style="font-size:.72rem;font-weight:700;color:var(--pri)">📋 Matched Candidates'+(list.length?' ('+list.length+')':'')+'</div>'
+      +'<div style="font-size:.72rem;font-weight:700;color:var(--pri)">📋 Matched Candidates'+(list.length?' ('+list.length+((d.candidates||[]).length>list.length?' of '+(d.candidates||[]).length:'')+')':'')+'</div>'
       +(mjFromConsultant?'':'<button onclick="loadJobCandidates()" title="Refresh matched candidates" style="padding:.25rem .6rem;background:var(--pri);color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer;font-weight:600">🔄 Refresh</button>')
       +'</div>';
     if(!list.length){
       _candidateNav=[];
       var _rawN=(d.candidates||[]).length;
       detSizeBox(_rawN>0);   // #692
+      if(_rawN&&candColFActive()){   // #724: column filters hid every row - keep the filter row on screen
+        wrap.innerHTML=header+'<div style="margin-bottom:.35rem"><input id="candFilterBox" placeholder="🔎 Filter candidates (name, role, location, type, pipeline)" value="'+esc(window._candFilterVal||'')+'" oninput="candFilterInput(this.value)" style="width:100%;max-width:380px;padding:.28rem .45rem;font-size:.66rem;border:1px solid var(--g100);border-radius:4px"></div>'
+          +'<div style="overflow-x:auto;border:1px solid var(--g2);border-radius:6px"><table id="candTable" style="width:100%;border-collapse:collapse;font-size:.65rem;table-layout:fixed;min-width:110ch"><thead><tr style="background:var(--g1)"><th style="text-align:right;width:4ch">#</th>'
+          +_candTh('Match','overall','right','8ch')+_candTh('Name','name','left','22ch')+_candTh('Role','role','left','24ch')+_candTh('Exp','exp','right','6ch')+_candTh('Location','loc','left','18ch')+_candTh('Type','type','left','12ch')+_candTh('Stage','stage','left','15ch')+'<th style="text-align:center;width:16ch">Action</th></tr>'
+          +candFilterRow()+'</thead><tbody><tr><td colspan="9" style="padding:.6rem;color:var(--g4);text-align:center">None of the '+_rawN+' saved candidates match these filters.</td></tr></tbody></table></div></div>';
+        detSizeBox(true);return;
+      }
       if(_rawN&&window._candFilterVal){   // #690: saved candidates exist, the filter hid them - say so and let the user clear it
         wrap.innerHTML=header+'<div style="margin-bottom:.35rem"><input id="candFilterBox" placeholder="🔎 Filter candidates (name, role, location, type, pipeline)" value="'+esc(window._candFilterVal)+'" oninput="candFilterInput(this.value)" style="width:100%;max-width:380px;padding:.28rem .45rem;font-size:.66rem;border:1px solid var(--g100);border-radius:4px"></div>'
           +'<div style="font-size:.62rem;color:var(--g4);padding:.4rem 0">None of the '+_rawN+' saved candidates match the filter "'+esc(window._candFilterVal)+'". <button onclick="window._candFilterVal=\'\';window._candPage=1;loadJobCandidates()" style="padding:.15rem .5rem;border:1px solid var(--g2);background:#fff;border-radius:4px;font-size:.58rem;cursor:pointer">Clear filter</button></div></div>';
@@ -7775,7 +7833,7 @@ async function loadJobCandidates(){
       +_candTh('Type','type','left','12ch')
       +_candTh('Stage','stage','left','15ch')
       +'<th style="text-align:center;width:16ch">Action</th>'
-      +'</tr></thead><tbody>';
+      +'</tr>'+candFilterRow()+'</thead><tbody>';
     window._mcProfiles=window._mcProfiles||{};
     // #614: 25 rows per page (filter/sort applied above; page state survives re-renders)
     var CAND_PER=25,candPages=Math.max(1,Math.ceil(list.length/CAND_PER));window._candPage=Math.min(Math.max(1,window._candPage||1),candPages);
