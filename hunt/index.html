@@ -6795,7 +6795,9 @@ function ctDraftRows(){
       if(m&&LABEL.test(m[1].trim()))rows.push([m[1].trim(),m[2].trim()]);
     });
   }
-  return rows.filter(function(r){return !/^(rate|salary|pay|budget|margin)/i.test(r[0])});
+  // the message table shows its labels in capitals; the brief uses normal case ("Work mode", "Job ID")
+  var nice=function(k){if(k!==k.toUpperCase())return k;k=k.toLowerCase();k=k.charAt(0).toUpperCase()+k.slice(1);return k.replace(/\bid\b/i,'ID')};
+  return rows.filter(function(r){return !/^(rate|salary|pay|budget|margin)/i.test(r[0])}).map(function(r){return [nice(r[0]),r[1]]});
 }
 // Short LinkedIn text to send with the brief attached, so the message itself stays brief
 function ctCopyShort(btn){
