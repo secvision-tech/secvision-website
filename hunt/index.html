@@ -7422,7 +7422,7 @@ async function runMatch(page,navOnly,force){
   if(page===0&&!navOnly)_matchRenderSig='';   // #464: fresh open must render even if results are identical
   matchState._navOnly=!!navOnly;   // #456: pure navigation — never score
   if(page===0)mjResetScoredFeed();   // #432: fresh run clears the live feed
-  if(!force&&!navOnly){matchState._lastEval=0;matchState._noProg=0;matchState._stop=false;var ai0=document.getElementById('matchAddInfo');if(ai0)ai0.innerHTML=''}   // #684, #720
+  if(!force&&!navOnly){matchState._lastEval=0;matchState._noProg=0;matchState._stop=false;matchState._deferred=0;var ai0=document.getElementById('matchAddInfo');if(ai0)ai0.innerHTML=''}   // #684, #720
   var st=document.getElementById('matchStatus');
   st.textContent='⏳ Scoring cached consultant profiles...';
   if(force){var ci0=document.getElementById('cacheInfo');if(ci0)ci0.innerHTML='<span style="color:#6C3FBF;font-weight:600">⏳ Scoring more… target '+(matchState.evalCap||50)+' evaluated</span>';}   // #595c
@@ -7434,6 +7434,7 @@ async function runMatch(page,navOnly,force){
     try{r=await authFetch('/.netlify/functions/match-engine',{method:'POST',signal:mcCtl.signal,body:JSON.stringify({action:'matchCached',jobId:matchState.jobId,page:page,evalCap:matchState.evalCap||50,noScore:!!navOnly,forceScore:!!force,preferCountry:(document.getElementById('fetchCountry')||{}).value||''})})}
     finally{clearTimeout(mcTmo)}
     var d=await safeMatchJson(r);
+    if(d&&d.failedCount&&!d.scoreError)matchState._deferred=(matchState._deferred||0)+d.failedCount;   // #725
     if(d&&d.poolDebug){window._lastPoolDebug=d.poolDebug;console.log('poolDebug',d.poolDebug);}
     // Sync the cap with the server's evaluated count — otherwise reopening the popup resets
     // the local counter and Score-more clicks send caps below what's already evaluated,
@@ -7477,12 +7478,12 @@ async function runMatch(page,navOnly,force){
     if(d.scoreError){   // #718: a scoring call failed - say why instead of silently showing the same counter
       renderMatches(d);mcInfoDone(d);   // #719
       var sn=(d.justScored&&d.justScored.length)||0,fc=d.failedCount||d.attempted||0;
-      st.innerHTML='⚠️ <strong>Scoring did not complete.</strong> '+(sn?sn+' profile'+(sn===1?'':'s')+' scored, ':'')+fc+' could not be scored. Reason: <span style="color:#B91C1C">'+esc(d.scoreError)+'</span> <button onclick="scoreMoreCached()" style="padding:.1rem .5rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer">Try again</button>';
+      st.innerHTML='⚠️ <strong>Scoring is not available right now.</strong> '+(sn?sn+' profile'+(sn===1?'':'s')+' scored, ':'')+fc+' not scored. <span title="'+esc(d.scoreError)+'" style="color:#B91C1C;cursor:help">'+esc(/credit|billing|balance/i.test(d.scoreError)?'The AI account has no credit left.':(/api.?key|authentic|permission|401|403/i.test(d.scoreError)?'The AI key was not accepted.':(/model/i.test(d.scoreError)?'The AI model name is not accepted.':'The AI service returned an error (hover for details).')))+'</span> <button onclick="scoreMoreCached()" style="padding:.1rem .5rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer">Try again</button>';
       return;
     }
     if(d.stalled){   // #684: server attempted a batch and got nothing back — say so and offer a retry
       renderMatches(d);
-      st.innerHTML='⚠️ The last scoring pass returned no usable scores for '+(d.attempted||0)+' profile'+((d.attempted||0)===1?'':'s')+' — stopped to avoid looping. <button onclick="scoreMoreCached()" style="padding:.1rem .5rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer">Try again</button>';
+      st.innerHTML='Scoring paused: '+(d.attempted||0)+' profile'+((d.attempted||0)===1?'':'s')+' could not be scored just now and will be retried later. <button onclick="scoreMoreCached()" style="padding:.1rem .5rem;background:#6C3FBF;color:#fff;border:none;border-radius:4px;font-size:.6rem;cursor:pointer">Try again</button>';
       var ciX=document.getElementById('cacheInfo');if(ciX)ciX.textContent='Evaluated '+(d.evaluated||0)+' of '+(d.cachedCount||0)+' cached profiles — '+(d.totalMatches||0)+' matches ≥'+matchThr()+'%.';
       return;
     }
@@ -7504,7 +7505,7 @@ async function runMatch(page,navOnly,force){
     }
     renderMatches(d);
     // #440: replace the perpetual "Scoring..." line with a clear completion message.
-    st.innerHTML='✅ Scoring complete — '+(d.totalMatches||0)+' match'+((d.totalMatches||0)===1?'':'es')+' ≥'+matchThr()+'%.'+mjScoredFeedHtml();
+    st.innerHTML='✅ Scoring complete — '+(d.totalMatches||0)+' match'+((d.totalMatches||0)===1?'':'es')+' ≥'+matchThr()+'%.'+(matchState._deferred?' <span style="color:var(--g5)">'+matchState._deferred+' profile'+(matchState._deferred===1?'':'s')+' will be retried on a later run.</span>':'')+mjScoredFeedHtml();
     // #404: the Fetch More button lives in its own action bar and is always available.
     // Here we just report what the local cache produced.
     var ci=document.getElementById('cacheInfo');
@@ -8005,7 +8006,7 @@ function toggleMatchDetail(id){var el=document.getElementById(id);if(el)el.style
 function matchNextPage(){runMatch(matchState.page+1,true)}   // #456: navigate, don't score
 function matchPrevPage(){if(matchState.page>0)runMatch(matchState.page-1,true)}
 // "Score more" — user explicitly asks to evaluate further cached profiles for this page.
-function scoreMoreCached(){
+function scoreMoreCached(){matchState._deferred=0;
   matchState.evalCap=(matchState.evalCap||50)+50;
   runMatch(matchState.page||0,false,true);   // #537: explicit click forces scoring past a full page
 }

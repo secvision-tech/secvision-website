@@ -520,7 +520,50 @@ function relevantScreenings(req, p) {
     return toks.some(function (t) { return jobTerms.indexOf(t) >= 0; });
   }).map(function (sc) { return { skillArea: sc.skillArea, pct: sc.pct, date: String(sc.date || '').slice(0, 10) }; });
 }
+// #725: read the scoring answer even when it is not clean JSON. Returns an array of score objects (possibly
+// fewer than asked). Order of attempts: plain JSON, the array inside surrounding prose, a cut-off array, and
+// finally object by object - so one broken object (usually a stray quote in "reason") no longer loses the rest.
+function parseScoreArray(text) {
+  text = String(text || '').replace(/```json|```/g, '').trim();
+  var ok = function (a) { return Array.isArray(a) ? a.filter(function (x) { return x && typeof x === 'object'; }) : null; };
+  try { var a1 = ok(JSON.parse(text)); if (a1) return a1; } catch (e) {}
+  var jm = text.match(/\[[\s\S]*\]/);
+  if (jm) { try { var a2 = ok(JSON.parse(jm[0])); if (a2) return a2; } catch (e2) {} }
+  var lb = text.indexOf('['), le = text.lastIndexOf('}');
+  if (lb >= 0 && le > lb) { try { var a3 = ok(JSON.parse(text.slice(lb, le + 1) + ']')); if (a3) return a3; } catch (e3) {} }
+  var out = [], objs = text.match(/\{[^{}]*\}/g) || [];
+  objs.forEach(function (o) {
+    try { var j = JSON.parse(o); if (j && typeof j === 'object' && j.i !== undefined) { out.push(j); return; } } catch (e4) {}
+    var num = function (k) { var m = new RegExp('"' + k + '"\\s*:\\s*"?(-?\\d+(?:\\.\\d+)?)').exec(o); return m ? Number(m[1]) : undefined; };
+    var i = num('i'); if (i === undefined || num('skills') === undefined) return;
+    var rm = /"reason"\s*:\s*"([\s\S]*?)"\s*\}?\s*$/.exec(o);
+    out.push({ i: i, skills: num('skills'), certifications: num('certifications'), compliance: num('compliance'), role: num('role'), experience: num('experience'), rate: num('rate'), education: num('education'), reason: rm ? rm[1].replace(/\\?"/g, "'").slice(0, 120) : '' });
+  });
+  return out;
+}
+// #725: one scoring call, then up to two more for the profiles it did not return a score for, as long as
+// the request's time allows. Resolves with the profiles that were scored; the rest are simply absent, and
+// the caller leaves them for a later pass. Rejects only when nothing at all could be scored.
 async function scoreProfilesBatch(req, profiles, weights) {
+  var t0 = Date.now(), done = [], left = profiles.slice(), lastErr = null;
+  for (var attempt = 0; attempt < 3 && left.length; attempt++) {
+    var remain = 23000 - (Date.now() - t0);
+    if (attempt > 0 && remain < 9000) break;            // not enough time for another call inside this request
+    try {
+      var got = await scoreProfilesOnce(req, left, weights, Math.min(22000, remain));
+      done = done.concat(got);
+      var have = {}; got.forEach(function (g) { have[String(g.profile.sourceId)] = 1; });
+      left = left.filter(function (p) { return !have[String(p.sourceId)]; });
+      lastErr = null;
+    } catch (e) {
+      lastErr = e;
+      if (!/unparseable|timed out|overloaded|rate.?limit|529|500|502|503|504|request failed/i.test(String(e && e.message))) break;   // not worth retrying (billing, key, model)
+    }
+  }
+  if (!done.length && lastErr) throw lastErr;
+  return done;
+}
+async function scoreProfilesOnce(req, profiles, weights, timeoutMs) {
   if (!profiles.length) return [];
   if (!ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY not configured');
 
@@ -581,7 +624,7 @@ async function scoreProfilesBatch(req, profiles, weights) {
     '[{"i":0,"skills":85,"certifications":70,"compliance":60,"role":90,"experience":80,"rate":50' + (scoreEducation ? ',"education":75' : '') + ',"reason":"..."}]';
 
   var ctrl = new AbortController();
-  var tmo = setTimeout(function () { ctrl.abort(); }, 22000);  // hard cap just under Netlify's 26s
+  var tmo = setTimeout(function () { ctrl.abort(); }, Math.max(4000, timeoutMs || 22000));  // hard cap just under Netlify's 26s
   var resp, data;
   try {
     resp = await fetch('https://api.anthropic.com/v1/messages', {
@@ -608,24 +651,13 @@ async function scoreProfilesBatch(req, profiles, weights) {
   if (data.error) throw new Error('Anthropic: ' + (data.error.message || JSON.stringify(data.error)));
 
   var text = (data.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join('');
-  text = text.replace(/```json|```/g, '').trim();
-  var scores;
-  try { scores = JSON.parse(text); }
-  catch (e) {
-    // #541: the model sometimes wraps the array in a word of prose — extract the JSON array
-    var jm = text.match(/\[[\s\S]*\]/);
-    if (jm) { try { scores = JSON.parse(jm[0]); } catch (e2) {} }
-    if (!scores) {
-      // #543: truncated output has no closing ] — salvage every COMPLETE object
-      var lb = text.indexOf('['), le = text.lastIndexOf('}');
-      if (lb >= 0 && le > lb) { try { scores = JSON.parse(text.slice(lb, le + 1) + ']'); } catch (e3) {} }
-    }
-    if (!scores) throw new Error('LLM returned unparseable JSON: ' + text.slice(0, 160));
-  }
+  var scores = parseScoreArray(text);
+  if (!scores.length) throw new Error('LLM returned unparseable JSON: ' + text.slice(0, 160));
 
   // Merge scores back onto profiles + compute weighted overall
   return profiles.map(function (p, idx) {
-    var s = scores.find(function (x) { return x.i === idx; }) || {};
+    var s = scores.find(function (x) { return Number(x.i) === idx; });
+    if (!s || s.skills === undefined || s.role === undefined) return null;   // #725: no score came back for this profile - leave it for a retry
     var dims = {
       skills: clamp(s.skills), certifications: clamp(s.certifications), compliance: clamp(s.compliance),
       role: clamp(s.role), experience: clamp(s.experience), rate: clamp(s.rate === undefined ? 50 : s.rate)
@@ -647,7 +679,7 @@ async function scoreProfilesBatch(req, profiles, weights) {
       profile: p, overall: overall, dimensions: dims, reason: reason,
       locationFit: { sameCountry: lf.sameCountry, factor: lf.factor, profileCountry: lf.profCountry, baseScore: base }
     };
-  });
+  }).filter(Boolean);
 }
 function clamp(n) { n = parseInt(n); if (isNaN(n)) return 0; return Math.max(0, Math.min(100, n)); }
 
@@ -1259,7 +1291,7 @@ exports.handler = async function (event) {
       var SCORE_CAP = 16;   // #540: fewer clicks to verdicts
       var newlyScored = [];
       var moreToScore = false;
-      var scoreError = null, failedCount = 0;   // #718
+      var scoreError = null, failedCount = 0, softError = null;   // #718, #725
       var evaluated = preScored.length;   // cached scores already count toward the cap
 
       // Already have a full page from cache alone? Don't score anything new.
@@ -1308,12 +1340,22 @@ exports.handler = async function (event) {
           var settled = await Promise.allSettled(chunks.map(function (ch) { return scoreProfilesBatch(req, ch, weights); }));
           for (var sbi = 0; sbi < settled.length; sbi++) {
             if (settled[sbi].status !== 'fulfilled') {
-              scoreError = String((settled[sbi].reason && settled[sbi].reason.message) || settled[sbi].reason).slice(0, 300); moreToScore = true; if (typeof mcDbg !== 'undefined') mcDbg.scoreErr = scoreError;
+              var errTxt = String((settled[sbi].reason && settled[sbi].reason.message) || settled[sbi].reason).slice(0, 300);
+              moreToScore = true; if (typeof mcDbg !== 'undefined') mcDbg.scoreErr = errTxt;
+              // #725: a broken answer, a timeout or a busy service is temporary - the profiles wait for a later pass
+              // without an error on screen. Only a fault that retrying cannot fix (billing, key, model) is reported.
+              if (/unparseable|timed out|overloaded|rate.?limit|529|500|502|503|504|request failed/i.test(errTxt)) { softError = errTxt; } else { scoreError = errTxt; }
               failedCount += chunks[sbi].length;
               try { await cacheCol.updateMany({ _id: { $in: chunks[sbi].map(function (x) { return x._id; }) } }, { $inc: { ['matchFail.' + req.jobId]: 1 } }); } catch (ef) {}   // #718
               continue;
             }
             var llmScored = settled[sbi].value || [];
+            if (llmScored.length < chunks[sbi].length) {   // #725: some profiles of this batch got no score even after the retries
+              var gotIds = {}; llmScored.forEach(function (x) { gotIds[String(x.profile.sourceId)] = 1; });
+              var missed = chunks[sbi].filter(function (x) { return !gotIds[String(x.sourceId)]; });
+              failedCount += missed.length; moreToScore = true; softError = softError || 'no score returned for some profiles';
+              try { await cacheCol.updateMany({ _id: { $in: missed.map(function (x) { return x._id; }) } }, { $inc: { ['matchFail.' + req.jobId]: 1 } }); } catch (ef2) {}
+            }
             for (var i = 0; i < llmScored.length; i++) {
               var r = llmScored[i];
               var gate = gated.find(function (g) { return g.p.sourceId === r.profile.sourceId; });
@@ -1391,6 +1433,7 @@ exports.handler = async function (event) {
           moreToScore: keepScoring,          // frontend auto-continues ONLY on this
           stalled: stalled, attempted: attempted,   // #684
           failedCount: failedCount,   // #718: profiles in this pass whose scoring call failed
+          deferredNote: softError || null,   // #725: why they were deferred (not shown as an error)
           canScoreMore: canScoreMore,        // offer a manual "score more" instead
           needsTopUp: all.length < PAGE_SIZE && !keepScoring && !canScoreMore
         })
