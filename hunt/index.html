@@ -2113,14 +2113,14 @@ function renderJobActivity(assignedTo,comments){
   if(assignedTo&&assignedTo.email){
     h+='<span style="background:#EEF2FF;color:#4338CA;padding:.1rem .45rem;border-radius:4px;font-weight:600">'+esc(assignedTo.name||assignedTo.email)+'</span>'
       +'<span style="color:var(--g4);font-size:.6rem">'+esc(assignedTo.role||'')+' · by '+esc(assignedTo.assignedBy||'')+' · '+(assignedTo.assignedAt?fmtDate(assignedTo.assignedAt):'')+'</span>';
-    if(canAssign)h+='<button onclick="jaUnassign()" style="padding:.1rem .4rem;background:#fff;color:#DC2626;border:1px solid #FCA5A5;border-radius:3px;font-size:.55rem;cursor:pointer">Unassign</button>';
+    if(canAssign)h+='<button id="jaUnassignBtn" onclick="jaUnassign()" style="padding:.1rem .4rem;background:#fff;color:#DC2626;border:1px solid #FCA5A5;border-radius:3px;font-size:.55rem;cursor:pointer">Unassign</button>';
   }else{
     h+='<span style="color:var(--g4)">Unassigned</span>';
   }
   if(canAssign){
     h+='<span style="display:flex;gap:.3rem;align-items:center;margin-left:auto">'
       +'<select id="jaAssigneeSel" style="font-size:.6rem;padding:.15rem .3rem;border:1px solid var(--g2);border-radius:4px;max-width:14rem"><option value="">Select person...</option></select>'
-      +'<button onclick="jaAssign()" style="padding:.18rem .55rem;background:var(--pri);color:#fff;border:none;border-radius:4px;font-size:.58rem;cursor:pointer;font-weight:600">Assign</button></span>';
+      +'<button id="jaAssignBtn" onclick="jaAssign()" style="padding:.18rem .55rem;background:var(--pri);color:#fff;border:none;border-radius:4px;font-size:.58rem;cursor:pointer;font-weight:600">Assign</button><span id="jaBusy" style="font-size:.58rem;color:#B45309"></span></span>';
   }
   h+='</div>';
   // comments (newest first), system entries styled differently
@@ -2156,23 +2156,38 @@ async function jaFillAssignees(){
     sel.appendChild(o);
   });
 }
+// #726: show what is happening while an assignment is being saved
+function jaBusy(text,btnId,btnText){
+  var msg=document.getElementById('jaBusy'),sel=document.getElementById('jaAssigneeSel');
+  ['jaAssignBtn','jaUnassignBtn'].forEach(function(id){var b=document.getElementById(id);if(b){b.disabled=!!text;b.style.opacity=text?'.55':'1';b.style.cursor=text?'wait':'pointer'}});
+  if(sel)sel.disabled=!!text;
+  if(msg)msg.textContent=text||'';
+  var bb=btnId&&document.getElementById(btnId);if(bb&&btnText)bb.textContent=btnText;
+}
 async function jaAssign(){
   var sel=document.getElementById('jaAssigneeSel');
   if(!sel||!sel.value)return;
+  var who=(sel.options[sel.selectedIndex].textContent||sel.value).replace(/\s+—\s+.*$/,'');
+  jaBusy('⏳ Assigning to '+who+'…','jaAssignBtn','Assigning…');
   try{
     var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'assignJob',jobId:_jaJobId,assigneeEmail:sel.value})});
     var d=await r.json();
-    if(d.error){alert(d.error);return}
-    loadJobActivity(_jaJobId);
+    if(d.error){jaBusy('','jaAssignBtn','Assign');var m=document.getElementById('jaBusy');if(m){m.style.color='#DC2626';m.textContent='Not assigned: '+d.error}return}
+    await loadJobActivity(_jaJobId);   // the panel is redrawn, now showing the new assignee
     if(document.getElementById('mwTable')&&_mwData)loadMyWork();   // #604: keep My Work in sync
-  }catch(e){alert('Error: '+e.message)}
+  }catch(e){jaBusy('','jaAssignBtn','Assign');var m2=document.getElementById('jaBusy');if(m2){m2.style.color='#DC2626';m2.textContent='Not assigned: '+e.message}}
 }
 async function jaUnassign(){
+  var ub=document.getElementById('jaUnassignBtn');
+  jaBusy('⏳ Removing the assignment…','jaUnassignBtn','Unassigning…');
+  if(!document.getElementById('jaBusy')&&ub)ub.textContent='⏳ Unassigning…';
   try{
-    await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'unassignJob',jobId:_jaJobId})});
-    loadJobActivity(_jaJobId);
+    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'unassignJob',jobId:_jaJobId})});
+    var d={};try{d=await r.json()}catch(x){}
+    if(d.error){jaBusy('','jaUnassignBtn','Unassign');alert('Not unassigned: '+d.error);return}
+    await loadJobActivity(_jaJobId);
     if(document.getElementById('mwTable')&&_mwData)loadMyWork();   // #604
-  }catch(e){alert('Error: '+e.message)}
+  }catch(e){jaBusy('','jaUnassignBtn','Unassign');alert('Error: '+e.message)}
 }
 async function jaAddComment(){
   var ta=document.getElementById('jaCommentText');
