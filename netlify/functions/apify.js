@@ -475,7 +475,7 @@ exports.handler = async function(event) {
       // country-limited, contract-to-hire) gets the local-consultant offer only - never the India option or question
       var localOnly = isC2H || String(oj.offshoreOk || '').toLowerCase() === 'no' || oj.usOnly === true;
       if (!localOnly) { try { var rr714 = require('./engagement').recheckSavedJob(oj); if (rr714 && rr714.set && rr714.set.offshoreOk === 'no') localOnly = true; } catch (re714) {} }
-      var OV = kind === 'client' ? 7 : 2 + (isC2H ? 1 : 0);   // older drafts are regenerated once
+      var OV = kind === 'client' ? 7 : 3 + (isC2H ? 1 : 0);   // older drafts are regenerated once
       if (ojDoc && ojDoc[oField] && ojDoc[oField].body && !body.force && (ojDoc[oField].v || 1) >= OV) {
         return { statusCode: 200, headers: hdrs, body: JSON.stringify({ subject: ojDoc[oField].subject, html: ojDoc[oField].html, body: ojDoc[oField].body, cached: true, localFee: ojDoc[oField].localFee || 0 }) };
       }
@@ -545,6 +545,15 @@ exports.handler = async function(event) {
             .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
         }
         plainB = plainB.replace(/^([A-Za-z][A-Za-z /&()-]{1,40}?)\s{2,}(?=\S)/gm, '$1: ');   // "Job ID    6ab…" → "Job ID: 6ab…"
+        // #730: the Client row of a consultant message is set here, not left to the AI, which sometimes shortened
+        // "United States-based client" to "United States"
+        if (kind === 'consultant') {
+          var cl730 = clientLabel.replace(/^our /, 'Our ');
+          var esc730 = cl730.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+          htmlB = htmlB.replace(/(<t[dh][^>]*>\s*(?:<(?:b|strong)[^>]*>)?\s*Client\s*:?\s*(?:<\/(?:b|strong)>)?\s*<\/t[dh]>\s*<td[^>]*>)([\s\S]*?)(<\/td>)/i, function (m0, a1, v, z) { return a1 + esc730 + z; });
+          htmlB = htmlB.replace(/((?:<(?:b|strong)[^>]*>)\s*Client\s*:?\s*(?:<\/(?:b|strong)>)\s*:?\s*)([^<\n]{1,80})/i, function (m0, a1) { return a1 + esc730; });
+          plainB = plainB.replace(/^(\s*Client\s*:\s*).*$/im, function (m0, a1) { return a1 + cl730; });
+        }
         var persistedOK = false;
         try {
           if (ojDoc && ojDoc._id) { var ur = await odb.collection('jobs').updateOne({ _id: ojDoc._id }, { $set: { [oField]: { subject: subj, html: htmlB, body: plainB, at: new Date(), v: OV, localFee: kind === 'client' ? localFee : 0 } } }); persistedOK = ur.matchedCount > 0; }
