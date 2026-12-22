@@ -5036,12 +5036,28 @@ function _enrSt(msg,color){
 // collapse to one (the longer, more descriptive form is kept); punctuation, dates, IDs and "certified" noise are ignored.
 function certKey(x){return String(x||'').toLowerCase().replace(/\((?:valid|issued|expires|exp|id|credential)[^)]*\)/g,' ').replace(/\b(?:microsoft|aws|cisco|comptia|isc2|isaca|giac|sans|ec-council)\s*certified:?\s*/g,' ').replace(/\b(?:certified|certification|certificate|associate|professional|expert)\b/g,' ').replace(/\b(?:19|20)\d{2}\b/g,' ').replace(/[^a-z0-9+#]+/g,' ').trim()}
 function certCode(x){var m=String(x||'').toUpperCase().match(/\b(?:AZ|SC|MS|DP|AI|PL|MB|MD|CC|AWS|SAA|SAP|DVA|SOA|CLF)[- ]?\d{3}\b|\b(?:CISSP|CISM|CISA|CRISC|CCSP|SSCP|CEH|OSCP|OSCE|GCIH|GCIA|GCFA|GPEN|GSEC|GCED|CCNA|CCNP|CCIE|PCNSE|PCNSA|CKA|CKAD|ITIL|PMP|CISSP-ISSAP)\b/);return m?m[0].replace(/[- ]/,''):''}
-function unionSmart(a,b){var out=[],keys=[],codes=[];
-  (a||[]).concat(b||[]).forEach(function(x){var v=String(x||'').trim();if(!v)return;var k=certKey(v),c=certCode(v);
-    for(var i=0;i<out.length;i++){var same=(k&&keys[i]&&(k===keys[i]||(k.length>=4&&keys[i].length>=4&&(k.indexOf(keys[i])>=0||keys[i].indexOf(k)>=0))))||(c&&codes[i]&&c===codes[i]);
+// #729: skills use a stricter test than certificates. Two skills are the same only when they read the same
+// apart from case, punctuation, a plural "s" or a leading "Microsoft" ("Sentinel" = "Microsoft Sentinel").
+// One skill being part of another does NOT make them the same: "Azure" and "Azure Key Vault", or
+// "Active Directory" and "Azure Active Directory", are different skills and both are kept.
+function skillKey(x){return String(x||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9+#.]+/g,' ').replace(/^\s*(?:microsoft|ms)\s+(?=\S)/,'').replace(/\s+/g,' ').trim().replace(/([a-z]{3,})s$/,'$1')}
+function unionSmart(a,b,kind){var out=[],keys=[],codes=[],strict=kind==='skill';
+  (a||[]).concat(b||[]).forEach(function(x){var v=String(x||'').trim();if(!v)return;var k=strict?skillKey(v):certKey(v),c=strict?'':certCode(v);
+    for(var i=0;i<out.length;i++){var same=strict?(k&&k===keys[i]):((k&&keys[i]&&(k===keys[i]||(k.length>=4&&keys[i].length>=4&&(k.indexOf(keys[i])>=0||keys[i].indexOf(k)>=0))))||(c&&codes[i]&&c===codes[i]));
       if(same){if(v.length>out[i].length){out[i]=v;keys[i]=k;codes[i]=c||codes[i]}return}}
     out.push(v);keys.push(k);codes.push(c)});
   return out}
+// #729: merge a list from a document into the saved list and say what was really gained.
+// The old test compared list lengths, so when the saved list held the same item twice ("AZ-500" and its full
+// name), the merge removed one duplicate, added the new item, the count came out equal, and nothing was saved.
+function listGain(cur,inc,kind){
+  var base=unionSmart(cur,[],kind),merged=unionSmart(cur,inc,kind);
+  var added=merged.slice(base.length);                                        // new items are appended after the saved ones
+  var tidied=(cur||[]).length-base.length;                                   // duplicates removed from the saved list
+  var changed=added.length>0||tidied>0||JSON.stringify(merged)!==JSON.stringify((cur||[]).map(function(x){return String(x||'').trim()}).filter(Boolean));
+  return {list:merged,added:added,tidied:tidied,changed:changed};
+}
+function listGainNote(label,g){return label+(g.added.length?' +'+g.added.length+' ('+g.added.slice(0,3).join('; ')+(g.added.length>3?'…':'')+')':'')+(g.tidied>0?(g.added.length?', ':' ')+g.tidied+' duplicate'+(g.tidied===1?'':'s')+' merged':'')+(!g.added.length&&g.tidied<=0?' updated':'')}
 async function enrichFromResume(){
   var cm=manageProfileData;if(!cm){alert('Open a profile first');return}
   _enrSt('⏳ enriching...');
@@ -5081,9 +5097,9 @@ async function enrichFromResume(){
     fillIf('currentRole',p.role,'role');fillIf('summary',(p.summary||'').slice(0,2500),'summary');
     if(p.yearsExperience&&!cm.yearsExperience&&!cm.yearsManual){up.yearsExperience=p.yearsExperience;changed.push('years')}
     var union=unionSmart;   // #683
-    var sk=union(cm.skills,p.skills);if(sk.length>(cm.skills||[]).length){up.skills=sk;changed.push('skills +'+(sk.length-(cm.skills||[]).length))}
-    var ce=union(cm.certifications,p.certifications);if(ce.length>(cm.certifications||[]).length){up.certifications=ce;changed.push('certs +'+(ce.length-(cm.certifications||[]).length))}
-    var co=union(cm.compliance,p.compliance);if(co.length>(cm.compliance||[]).length){up.compliance=co;changed.push('compliance +'+(co.length-(cm.compliance||[]).length))}
+    var gs=listGain(cm.skills,p.skills,'skill');if(gs.changed){up.skills=gs.list;changed.push(listGainNote('skills',gs))}   // #729
+    var gc=listGain(cm.certifications,p.certifications);if(gc.changed){up.certifications=gc.list;changed.push(listGainNote('certs',gc))}
+    var gp=listGain(cm.compliance,p.compliance);if(gp.changed){up.compliance=gp.list;changed.push(listGainNote('compliance',gp))}
     if(!changed.length){mpMsg('ℹ️ Nothing new — the profile already has everything this document offers.','var(--g5)');_enrSt('ℹ️ nothing new','var(--g5)');return}
     var ur=await authFetch('/.netlify/functions/consultants',{method:'POST',body:JSON.stringify({action:'updateConsultant',id:cm._id,updates:up})});
     var ud=await ur.json();if(ud.error){mpMsg('⚠️ '+ud.error,'#B91C1C');return}
@@ -5118,8 +5134,8 @@ async function enrichConsFromLinkedIn(id){
       if(!c.location){var L=isLat(p.location)?p.location:((real.filter(function(e){return isLat(e.location)})[0]||{}).location||'');if(L){up.location=normLoc(L).replace(/,\s*India$/i,'');changed.push('location')}}
       if(!c.yearsExperience&&!c.yearsManual){var months=0;real.forEach(function(e){var m=String(e.duration||'').match(/(\d+)\s*yr/),mm=String(e.duration||'').match(/(\d+)\s*mo/);months+=(m?parseInt(m[1])*12:0)+(mm?parseInt(mm[1]):0)});var yrs=months?Math.round(months/1.2)/10:0;var stated=((p.summary||'')+' '+(p.headline||'')).match(/(\d{1,2})\s*\+?\s*(?:years|yrs)/i);if(stated&&parseInt(stated[1])>yrs)yrs=parseInt(stated[1]);if(yrs){up.yearsExperience=yrs;changed.push('years')}}
       var union=unionSmart;   // #683
-      if(p.skills&&p.skills.length){var sk=union(c.skills,p.skills.filter(function(s){return !/\b(school|university|college|institute)\b/i.test(s)}));if(sk.length>(c.skills||[]).length){up.skills=sk;changed.push('skills +'+(sk.length-(c.skills||[]).length))}}
-      if(p.certifications&&p.certifications.length){var ce=union(c.certifications,p.certifications.map(function(x){return x.name||x}));if(ce.length>(c.certifications||[]).length){up.certifications=ce;changed.push('certs +'+(ce.length-(c.certifications||[]).length))}}
+      if(p.skills&&p.skills.length){var gs2=listGain(c.skills,p.skills.filter(function(s){return !/\b(school|university|college|institute)\b/i.test(s)}),'skill');if(gs2.changed){up.skills=gs2.list;changed.push(listGainNote('skills',gs2))}}   // #729
+      if(p.certifications&&p.certifications.length){var gc2=listGain(c.certifications,p.certifications.map(function(x){return x.name||x}));if(gc2.changed){up.certifications=gc2.list;changed.push(listGainNote('certs',gc2))}}
       if(!c.summary&&(p.summary||p.about)){up.summary=(p.summary||p.about).slice(0,2500);changed.push('summary')}
       if(!changed.length){st.textContent='ℹ️ Nothing new to add — profile already complete.';return}
       var ur=await authFetch('/.netlify/functions/consultants',{method:'POST',body:JSON.stringify({action:'updateConsultant',id:id,updates:up})});
