@@ -2105,7 +2105,7 @@ async function loadJobActivity(jid){
 }
 function renderJobActivity(assignedTo,comments){
   var box=document.getElementById('jobAssignBox');if(!box)return;
-  window._jaCurrent=(assignedTo&&assignedTo.email)?String(assignedTo.email).toLowerCase():'';   // #728
+  window._jaCurrent=(assignedTo&&assignedTo.email)?String(assignedTo.email).trim().toLowerCase():'';   // #728
   var ro=mjFromConsultant;                   // #439: read-only from Match Jobs
   var canAssign=CAP.canEditFields&&!ro;      // manager+ assign
   var h='';
@@ -2157,6 +2157,20 @@ async function jaFillAssignees(){
     sel.appendChild(o);
   });
   var ab=document.getElementById('jaAssignBtn');if(ab&&window._jaCurrent)ab.textContent='Reassign';   // #728
+  // #731: the current assignee is pre-selected and the button stays switched off until a different person is chosen
+  if(window._jaCurrent){for(var i=0;i<sel.options.length;i++){if(String(sel.options[i].value).trim().toLowerCase()===window._jaCurrent){sel.selectedIndex=i;break}}}
+  sel.onchange=jaSyncAssignBtn;jaSyncAssignBtn();
+}
+function jaSameAssignee(){
+  var sel=document.getElementById('jaAssigneeSel');
+  return !!(sel&&window._jaCurrent&&String(sel.value||'').trim().toLowerCase()===window._jaCurrent);
+}
+function jaSyncAssignBtn(){
+  var sel=document.getElementById('jaAssigneeSel'),ab=document.getElementById('jaAssignBtn');if(!sel||!ab)return;
+  var off=!sel.value||jaSameAssignee();
+  ab.disabled=off;ab.style.opacity=off?'.45':'1';ab.style.cursor=off?'not-allowed':'pointer';
+  ab.title=jaSameAssignee()?'This job is already assigned to this person. Choose someone else to reassign.':'';
+  var m=document.getElementById('jaBusy');if(m&&!off&&/^Already assigned/.test(m.textContent||''))m.textContent='';
 }
 // #726: show what is happening while an assignment is being saved
 function jaBusy(text,btnId,btnText){
@@ -2171,7 +2185,7 @@ async function jaAssign(){
   if(!sel||!sel.value)return;
   var who=(sel.options[sel.selectedIndex].textContent||sel.value).replace(/\s+—\s+.*$/,'').replace(/\s*\(assigned\)$/,'');
   var idle=window._jaCurrent?'Reassign':'Assign';
-  if(window._jaCurrent&&String(sel.value).toLowerCase()===window._jaCurrent){   // #728: same person - do nothing
+  if(jaSameAssignee()){   // #728: same person - do nothing
     var m0=document.getElementById('jaBusy');if(m0){m0.style.color='#B45309';m0.textContent='Already assigned to '+who+'.'}
     return;
   }
