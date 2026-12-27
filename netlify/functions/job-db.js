@@ -2148,7 +2148,20 @@ exports.handler = async (event) => {
       var compRaw = (body.company || '').replace(/[®™©]/g, '').trim();
       if (!compRaw) return { statusCode: 200, headers: hdrs, body: JSON.stringify({ contacts: [] }) };
       var contacts = await contactsCol.find({ company: companyRe(compRaw) }).limit(20).toArray();
-      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ contacts: contacts }) };
+      // #733: also return the company's saved website and LinkedIn page, so the popup knows them when it is
+      // opened from a list that carries only the company name (top-25 table)
+      var cWeb = '', cLi = '';
+      try {
+        var cj = await col.find({ company: companyRe(compRaw), $or: [{ companyUrl: { $type: 'string', $ne: '' } }, { companyLinkedin: { $type: 'string', $ne: '' } }] })
+          .project({ companyUrl: 1, companyLinkedin: 1 }).limit(40).toArray();
+        cj.forEach(function (j) {
+          var u = String(j.companyUrl || ''), l = String(j.companyLinkedin || '');
+          if (!cLi && /linkedin\.com\/company\//i.test(l)) cLi = l;
+          if (!cLi && /linkedin\.com\/company\//i.test(u)) cLi = u;
+          if (!cWeb && /^https?:\/\//i.test(u) && !/google\.[a-z.]+\/search|linkedin\.com|indeed\.|glassdoor\.|ziprecruiter\.|dice\.com/i.test(u)) cWeb = u;
+        });
+      } catch (e) {}
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ contacts: contacts, companyWebsite: cWeb, companyLinkedin: cLi }) };
     }
 
     if (action === 'deleteContact') {
