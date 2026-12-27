@@ -2716,16 +2716,18 @@ var LONGFORMS={
   'YARA':'YARA (Yet Another Ridiculous Acronym - Malware Rules)',
 };
 
-async function refreshDashboard(){window._statsForce=true;dashLoaded=false;await loadDashboard();dashLoaded=true;window._statsForce=false}
+async function refreshDashboard(quiet){window._statsForce=true;window._dashQuiet=!!quiet;dashLoaded=false;try{await loadDashboard()}finally{window._dashQuiet=false}dashLoaded=true;window._statsForce=false}
 async function refreshContract(){window._statsForce=true;contractLoaded=false;await loadContractPipeline();contractLoaded=true;window._statsForce=false}
 async function loadDashboard(){
+  if(!window._dashQuiet){   // #732: a quiet reload keeps the page on screen while the new figures arrive
   document.getElementById('dashLoading').style.display='block';
   document.getElementById('dashLoading').textContent='Loading dashboard...';
   document.getElementById('dashContent').style.display='none';
+  }
   try{
-    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'stats',force:!!window._statsForce})});
+    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'stats',force:!!(window._statsForce||window._statsStale)})});
     if(!r.ok)throw new Error('API returned '+r.status);
-    var d=await r.json();
+    var d=await r.json();window._statsStale=false;
     document.getElementById('dTotal').textContent=d.totalJobs||0;
     var sc={};(d.statusCounts||[]).forEach(function(s){sc[s._id]=s.count});
     document.getElementById('dNew').textContent=sc.new||0;
@@ -3424,9 +3426,9 @@ async function loadContractPipeline(){
   document.getElementById('contractLoading').style.display='block';
   document.getElementById('contractContent').style.display='none';
   try{
-    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'stats',force:!!window._statsForce})});
+    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'stats',force:!!(window._statsForce||window._statsStale)})});
     if(!r.ok)throw new Error('API returned '+r.status);
-    var d=await r.json();
+    var d=await r.json();window._statsStale=false;
     document.getElementById('dContract').textContent=d.contractTotal||0;
     document.getElementById('dContractNew').textContent=d.contractNew||0;
     document.getElementById('dAvgRate').textContent=d.avgRate||'-';
@@ -3519,16 +3521,8 @@ function ctcRowClick(e,company){
 }
 function ctcClearSel(){_ctcSelected={};if(_ctcLastData)renderContractTable(_ctcLastData)}
 var _ctcLastData=null;
-function renderContractTable(data){
-  var el=document.getElementById('contractTable');if(!el)return;
-  _ctcLastData=data;
-  if(!data||!data.length){el.innerHTML='<div class="css-no-data">No contract jobs yet. Run searches with contract-specific roles.</div>';return}
-  // #426: table-layout:fixed with ch widths so columns are drag-resizable (see attachColResizers).
-  var cols=[['Rank',5],['Company',22],['Type',12],['Size',8],['Contracts',9],['Rate/Salary',14],['Pipeline',16],['Job Locations',18]];
-  var html='<div style="overflow-x:auto"><table id="ctcTable" class="dash-table" style="table-layout:fixed;min-width:118ch"><thead><tr>';
-  cols.forEach(function(c){html+='<th style="width:'+c[1]+'ch;overflow:hidden">'+c[0]+'</th>'});
-  html+='<th style="width:12ch">Action</th></tr></thead><tbody>';
-  data.forEach(function(d,i){
+// #732: one row of the top-25 table, so a single company can be redrawn without reloading the page
+function ctcRowHtml(d,i){
     var company=d._id||'Unknown';
     var type=d.companyType||'';
     var size=d.companySize?(typeof d.companySize==='number'?d.companySize.toLocaleString():String(d.companySize).replace(/[^0-9]/g,'').replace(/B(?=(d{3})+(?!d))/g,',')):'-';
@@ -3544,7 +3538,7 @@ function renderContractTable(data){
     var salaryHtml='<span style="font-size:.6rem;color:var(--g5)">'+(d.salary||'N/A')+'</span>';
     var isSel=!!_ctcSelected[company];
     var rowBg=isSel?'background:#EEF2FF;':'';
-    html+='<tr onclick="ctcRowClick(event,\''+company.replace(/'/g,"\\'").replace(/"/g,'&quot;')+'\')" style="cursor:pointer;'+rowBg+'">'
+    return '<tr data-ctc="'+String(company).toLowerCase().replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'" onclick="ctcRowClick(event,\''+company.replace(/'/g,"\\'").replace(/"/g,'&quot;')+'\')" style="cursor:pointer;'+rowBg+'">'
       +'<td style="text-align:right;color:var(--g4);font-weight:600;overflow:hidden">'+(i+1)+'</td>'
       +'<td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+companyLink+'</td>'
       +'<td style="overflow:hidden">'+typeBadge+'</td>'
@@ -3554,7 +3548,17 @@ function renderContractTable(data){
       +'<td style="overflow:hidden">'+statusHtml+'</td>'
       +'<td style="overflow:hidden">'+locsHtml+'</td>'
       +'<td style="white-space:nowrap" onclick="event.stopPropagation()">'+companyBtn(company)+'</td></tr>';
-  });
+  }
+function renderContractTable(data){
+  var el=document.getElementById('contractTable');if(!el)return;
+  _ctcLastData=data;
+  if(!data||!data.length){el.innerHTML='<div class="css-no-data">No contract jobs yet. Run searches with contract-specific roles.</div>';return}
+  // #426: table-layout:fixed with ch widths so columns are drag-resizable (see attachColResizers).
+  var cols=[['Rank',5],['Company',22],['Type',12],['Size',8],['Contracts',9],['Rate/Salary',14],['Pipeline',16],['Job Locations',18]];
+  var html='<div style="overflow-x:auto"><table id="ctcTable" class="dash-table" style="table-layout:fixed;min-width:118ch"><thead><tr>';
+  cols.forEach(function(c){html+='<th style="width:'+c[1]+'ch;overflow:hidden">'+c[0]+'</th>'});
+  html+='<th style="width:12ch">Action</th></tr></thead><tbody>';
+  data.forEach(function(d,i){html+=ctcRowHtml(d,i)});
   html+='</tbody></table></div>';
   el.innerHTML=html;
   attachColResizers('ctcTable');   // #426: drag-resize columns (same helper as other tables)
@@ -8461,6 +8465,7 @@ async function saveEnrichedCompany(){
       });
     }
     document.getElementById('cfStatus').textContent='✅ Company details saved ('+(sd.modified||0)+' jobs updated).';contactsChangedInPopup=true;
+    _popupCompanyPatch={company:p.company,companySize:p.companySize||0,companyLinkedin:p.companyLinkedin||'',companyWebsite:p.companyWebsite||'',companyType:p.companyType||''};   // #732
     viewDirty=true;
     var dc=document.getElementById('cfCompanyDetails');
     if(dc&&dc.querySelector('button')){dc.querySelector('button').textContent='✅ Saved';dc.querySelector('button').disabled=true}
@@ -8487,14 +8492,39 @@ function closeContactPopup(){
   }
   // #347: if contacts/company were changed in the popup, mark dashboards stale so they refresh on next view
   if(contactsChangedInPopup){
-    dashLoaded=false;contractLoaded=false;
     contactsChangedInPopup=false;
-    // If currently viewing dashboard/contract, refresh live
-    if(searchMode==='dash'){refreshDashboard()}
-    else if(searchMode==='contract'){refreshContract()}
+    var patch=_popupCompanyPatch;_popupCompanyPatch=null;
+    // #732: no page reload. Only the elements that show the changed company are redrawn, from memory.
+    window._statsStale=true;   // the saved statistics are out of date: the next normal load asks the server for fresh ones
+    if(patch)applyCompanyPatch(patch);
+    if(searchMode==='contract'){dashLoaded=false}                      // Contract Pipeline is already up to date on screen
+    else if(searchMode==='dash'){contractLoaded=false;if(patch)refreshDashboard(true)}   // charts need new totals: reloaded quietly, page stays visible
+    else{dashLoaded=false;contractLoaded=false}
   }
 }
-var contactsChangedInPopup=false;
+var contactsChangedInPopup=false,_popupCompanyPatch=null;
+// #732: apply saved company details to what is on screen: the company's row in the top-25 table and its rows in the contract jobs list
+function applyCompanyPatch(p){
+  var norm=function(x){return String(x||'').toLowerCase().replace(/[\u00AE\u2122\u00A9]/g,'').trim()};
+  var key=norm(p.company);if(!key)return;
+  function put(o){if(p.companySize>0)o.companySize=p.companySize;if(p.companyType)o.companyType=p.companyType;if(p.companyWebsite)o.companyUrl=p.companyWebsite;if(p.companyLinkedin)o.companyLinkedin=p.companyLinkedin}
+  try{
+    if(_ctcLastData){
+      for(var i=0;i<_ctcLastData.length;i++){
+        var d=_ctcLastData[i];if(norm(d._id)!==key)continue;
+        put(d);
+        var rows=document.querySelectorAll('#ctcTable tbody tr');
+        for(var r=0;r<rows.length;r++){if(norm(rows[r].getAttribute('data-ctc'))===key){rows[r].outerHTML=ctcRowHtml(d,i);break}}
+        break;
+      }
+    }
+  }catch(e){console.error('ctc row patch',e)}
+  try{
+    var hit=0;
+    if(typeof cjData!=='undefined'&&cjData&&cjData.length)cjData.forEach(function(j){if(j.company&&norm(j.company)===key){put(j);hit++}});
+    if(hit&&searchMode==='contract'&&typeof renderContractJobs==='function')renderContractJobs();
+  }catch(e){console.error('cj patch',e)}
+}
 
 // #717: Enrich looks the person up in the source chosen in the list - Apollo, LinkedIn or the company website
 function cfSourceHint(){
