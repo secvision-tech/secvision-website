@@ -2150,18 +2150,20 @@ exports.handler = async (event) => {
       var contacts = await contactsCol.find({ company: companyRe(compRaw) }).limit(20).toArray();
       // #733: also return the company's saved website and LinkedIn page, so the popup knows them when it is
       // opened from a list that carries only the company name (top-25 table)
-      var cWeb = '', cLi = '';
+      var cWeb = '', cLi = '', cType = '', cSize = 0;   // #734: type and size too, shown in the popup
       try {
-        var cj = await col.find({ company: companyRe(compRaw), $or: [{ companyUrl: { $type: 'string', $ne: '' } }, { companyLinkedin: { $type: 'string', $ne: '' } }] })
-          .project({ companyUrl: 1, companyLinkedin: 1 }).limit(40).toArray();
+        var cj = await col.find({ company: companyRe(compRaw) })
+          .project({ companyUrl: 1, companyLinkedin: 1, companyType: 1, companySize: 1 }).limit(60).toArray();
         cj.forEach(function (j) {
+          if (!cType && j.companyType) cType = String(j.companyType);
+          var sz = parseInt(String(j.companySize || '').replace(/[^0-9]/g, '')) || 0; if (sz > cSize) cSize = sz;
           var u = String(j.companyUrl || ''), l = String(j.companyLinkedin || '');
           if (!cLi && /linkedin\.com\/company\//i.test(l)) cLi = l;
           if (!cLi && /linkedin\.com\/company\//i.test(u)) cLi = u;
           if (!cWeb && /^https?:\/\//i.test(u) && !/google\.[a-z.]+\/search|linkedin\.com|indeed\.|glassdoor\.|ziprecruiter\.|dice\.com/i.test(u)) cWeb = u;
         });
       } catch (e) {}
-      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ contacts: contacts, companyWebsite: cWeb, companyLinkedin: cLi }) };
+      return { statusCode: 200, headers: hdrs, body: JSON.stringify({ contacts: contacts, companyWebsite: cWeb, companyLinkedin: cLi, companyType: cType, companySize: cSize }) };
     }
 
     if (action === 'deleteContact') {

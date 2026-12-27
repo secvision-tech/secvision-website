@@ -8087,6 +8087,26 @@ function cfApplyKnownCompany(d){
   var t=document.getElementById('cfTitle');if(t&&cfDomain&&t.textContent.indexOf('('+cfDomain+')')<0)t.textContent=t.textContent.replace(/\s*\([^)]*\)\s*$/,'')+' ('+cfDomain+')';
   return true;
 }
+// #734: show the company details already saved (type, size, website, LinkedIn) at the top of the popup
+function cfShowCompanySaved(d){
+  var ci=document.getElementById('cfCompanyInfo');if(!ci||!d)return;
+  var esc=function(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')};
+  var web=String(d.companyWebsite||''),li=String(d.companyLinkedin||''),type=String(d.companyType||''),size=parseInt(d.companySize)||0;
+  window._cfSavedShown={companyWebsite:web,companyLinkedin:li,companyType:type,companySize:size};
+  if(!web&&!li&&!type&&!size){if(!cfDomain)return;}   // nothing saved: keep whatever is there (the warning, if any)
+  var cell=function(label,val){return '<span style="white-space:nowrap"><span style="color:var(--g5)">'+label+':</span> '+val+'</span>'};
+  var none='<span style="color:var(--g4)">not saved</span>';
+  var webTxt=web?'<a href="'+esc(web)+'" target="_blank" style="color:var(--pri);text-decoration:none">'+esc(web.replace(/^https?:\/\/(www\.)?/i,'').replace(/\/$/,''))+' ↗</a>'
+    :(cfDomain?esc(cfDomain)+' <span style="color:var(--g4)">(from contact emails)</span>':none);
+  var parts=[cell('Type',type?'<b>'+esc(type)+'</b>':none),cell('Size',size?'<b>'+size.toLocaleString()+'</b> employees':none),cell('Website',webTxt),
+    cell('LinkedIn',li?'<a href="'+esc(li)+'" target="_blank" style="color:var(--pri);text-decoration:none">company page ↗</a>':none)];
+  var missing=!type||!size||!web||!li;
+  ci.innerHTML='<div id="cfSavedCompany" style="font-size:.62rem;padding:.35rem .5rem;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:4px;line-height:1.7">'
+    +'<div style="font-weight:700;color:#166534;margin-bottom:.1rem">🏢 Saved company details</div>'
+    +'<div style="display:flex;flex-wrap:wrap;gap:.15rem 1rem">'+parts.join('')+'</div>'
+    +(missing?'<div style="color:var(--g5);margin-top:.15rem">Some details are not saved. Press Enrich Company Details to look them up.</div>':'')+'</div>';
+  var eb=document.getElementById('cfEnrichBtn');if(eb&&!missing&&/Enrich Company Details/.test(eb.textContent))eb.title='Details are already saved. Press to look them up again.';
+}
 async function openContactFinder(company,domain,linkedin){
   cfCompany=company;
   cfDomain=domain||'';
@@ -8124,7 +8144,7 @@ async function openContactFinder(company,domain,linkedin){
   try{
     var r=await authFetch('/.netlify/functions/job-db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'getContacts',company:company})});
     var d=await r.json();
-    if(cfCompany===company)cfApplyKnownCompany(d);   // #733
+    if(cfCompany===company){cfApplyKnownCompany(d);cfShowCompanySaved(d)}   // #733, #734
     if(d.contacts&&d.contacts.length){
       // Sort by seniority
       var senOrder=[/\b(?:ciso|cto|coo|ceo|chief)\b/i,/\b(?:vp|vice\s*president)\b/i,/\b(?:director)\b/i,/\b(?:head)\b/i,/\b(?:senior\s*manager|sr\.?\s*manager)\b/i,/\b(?:manager)\b/i,/\b(?:lead|principal|senior|sr\.?)\b/i,/\b(?:specialist|analyst|engineer)\b/i,/\b(?:recruiter|talent\s*acquisition)\b/i];
@@ -8486,6 +8506,7 @@ async function saveEnrichedCompany(){
     }
     document.getElementById('cfStatus').textContent='✅ Company details saved ('+(sd.modified||0)+' jobs updated).';contactsChangedInPopup=true;
     _popupCompanyPatch={company:p.company,companySize:p.companySize||0,companyLinkedin:p.companyLinkedin||'',companyWebsite:p.companyWebsite||'',companyType:p.companyType||''};   // #732
+    window._cfSavedNow={companySize:p.companySize||0,companyLinkedin:p.companyLinkedin||'',companyWebsite:p.companyWebsite||'',companyType:p.companyType||''};   // #734
     viewDirty=true;
     var dc=document.getElementById('cfCompanyDetails');
     if(dc&&dc.querySelector('button')){dc.querySelector('button').textContent='✅ Saved';dc.querySelector('button').disabled=true}
@@ -8500,6 +8521,10 @@ async function saveEnrichedCompany(){
       var ci=document.getElementById('cfCompanyInfo');
       if(ci&&ci.innerHTML.indexOf('No company website')>-1)ci.innerHTML='';
     }
+    try{   // #734: the saved-details box reflects what was just saved, keeping earlier values the new result did not replace
+      var prev=window._cfSavedShown||{},nw=window._cfSavedNow||{};
+      cfShowCompanySaved({companyType:nw.companyType||prev.companyType||'',companySize:nw.companySize||prev.companySize||0,companyWebsite:nw.companyWebsite||prev.companyWebsite||'',companyLinkedin:nw.companyLinkedin||prev.companyLinkedin||''});
+    }catch(e){}
   }catch(e){document.getElementById('cfStatus').textContent='⚠️ Save failed: '+e.message}
 }
 
