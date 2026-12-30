@@ -567,7 +567,7 @@ exports.handler = async (event) => {
       var _sfKey = JSON.stringify(scopeFilter() || {});
       var statsCache = db.collection('stats_cache');
       if (!body.force) {
-        try { var hit = await statsCache.findOne({ key: 'stats|' + _sfKey }); if (hit && hit.at && (Date.now() - new Date(hit.at).getTime()) < 10 * 60 * 1000 && hit.data) { hit.data._cachedAt = hit.at; return { statusCode: 200, headers: hdrs, body: JSON.stringify(hit.data) }; } } catch (e) {}
+        try { var hit = await statsCache.findOne({ key: 'stats|' + _sfKey }); if (hit && hit.at && hit.data) { hit.data._cachedAt = hit.at; if ((Date.now() - new Date(hit.at).getTime()) >= 10 * 60 * 1000) hit.data._stale = true; /* #735: saved figures are returned at once even when old; the page then asks for fresh ones in the background */ return { statusCode: 200, headers: hdrs, body: JSON.stringify(hit.data) }; } } catch (e) {}
       }
       ensureIndexes618(db);   // fire-and-forget, once per container
       // #330: scope stage prepended to every dashboard pipeline (empty = no restriction)

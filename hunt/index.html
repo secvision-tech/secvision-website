@@ -1177,7 +1177,7 @@ async function searchJobs(){
       allJobs.forEach(function(j,i){j.idx=i+1});
     }
     var savedMsg=data.savedToDb?' | '+data.savedToDb+' saved to database':'';
-    dashLoaded=false;contractLoaded=false; // Reset dashboard cache for fresh data
+    dashLoaded=false;contractLoaded=false;window._statsMem=null;window._statsStale=true; // Reset dashboard cache for fresh data
     if(data.savedToDb)setTimeout(function(){aiClassifyDrain(5)},1500);   // #636: AI verdicts for the new jobs, in the background
     document.getElementById('apiText').textContent='Found '+data.totalResults+' jobs ('+data.apiCalls+' API calls, '+data.rolesSearched.length+' roles). '+allJobs.length+' after filters.'+savedMsg;
     colFilters={};sortCol='';sortDir=1;
@@ -2716,18 +2716,42 @@ var LONGFORMS={
   'YARA':'YARA (Yet Another Ridiculous Acronym - Malware Rules)',
 };
 
+// #735: one place that fetches the statistics for both the Dashboard and the Contract Pipeline.
+//  - the two pages share one copy for 5 minutes, so switching between them does not ask the server again
+//  - the server returns its saved figures at once; when they are old (or data was just changed) fresh figures are
+//    fetched in the background and the page is redrawn quietly when they arrive
+//  - the Refresh button (window._statsForce) still waits for fresh figures
+async function statsGet(){
+  var force=!!window._statsForce,m=window._statsMem;
+  if(!force&&!window._statsStale&&m&&(Date.now()-m.at)<5*60*1000)return m.d;
+  var r=await authFetch('/.netlify/functions/job-db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'stats',force:force})});
+  if(!r.ok)throw new Error('API returned '+r.status);
+  var d=await r.json();
+  if(window._statsStale&&!force)d._stale=true;
+  window._statsStale=false;window._statsMem={d:d,at:Date.now()};
+  return d;
+}
+function statsRefreshIfStale(d,redraw){
+  if(!d||!d._stale||window._statsRefreshing)return;
+  window._statsRefreshing=true;
+  (async function(){
+    try{
+      var r=await authFetch('/.netlify/functions/job-db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'stats',force:true})});
+      if(r.ok){var d2=await r.json();window._statsMem={d:d2,at:Date.now()};try{redraw(d2)}catch(e){console.error('stats redraw',e)}}
+    }catch(e){}
+    window._statsRefreshing=false;
+  })();
+}
 async function refreshDashboard(quiet){window._statsForce=true;window._dashQuiet=!!quiet;dashLoaded=false;try{await loadDashboard()}finally{window._dashQuiet=false}dashLoaded=true;window._statsForce=false}
 async function refreshContract(){window._statsForce=true;contractLoaded=false;await loadContractPipeline();contractLoaded=true;window._statsForce=false}
-async function loadDashboard(){
-  if(!window._dashQuiet){   // #732: a quiet reload keeps the page on screen while the new figures arrive
+async function loadDashboard(pre){
+  if(!window._dashQuiet&&!pre){   // #732: a quiet reload keeps the page on screen while the new figures arrive
   document.getElementById('dashLoading').style.display='block';
   document.getElementById('dashLoading').textContent='Loading dashboard...';
   document.getElementById('dashContent').style.display='none';
   }
   try{
-    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'stats',force:!!(window._statsForce||window._statsStale)})});
-    if(!r.ok)throw new Error('API returned '+r.status);
-    var d=await r.json();window._statsStale=false;
+    var d=pre||await statsGet();   // #735
     document.getElementById('dTotal').textContent=d.totalJobs||0;
     var sc={};(d.statusCounts||[]).forEach(function(s){sc[s._id]=s.count});
     document.getElementById('dNew').textContent=sc.new||0;
@@ -2735,6 +2759,7 @@ async function loadDashboard(){
     document.getElementById('dContacted').textContent=sc.contacted||0;
     document.getElementById('dashLoading').style.display='none';
     document.getElementById('dashContent').style.display='block';
+    statsRefreshIfStale(d,function(d2){if(searchMode==='dash')loadDashboard(d2)});   // #735
     // #115: Populate DB search country dropdown from stats
     var dbCountrySel=document.getElementById('dbCountry');
     if(dbCountrySel&&d.countryCounts){
@@ -2830,7 +2855,7 @@ async function fixCompanyUrls(){
     var r=await authFetch('/.netlify/functions/job-db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'fixCompanyUrls'})});
     var d=await r.json();
     st.textContent='🔗 Fixed '+d.fixed+' records: LinkedIn URL moved to correct field. Company URL cleared for website discovery.';
-    if(d.fixed>0){dashLoaded=false;contractLoaded=false;loadDashboard();dashLoaded=true;}
+    if(d.fixed>0){dashLoaded=false;contractLoaded=false;window._statsMem=null;window._statsStale=true;loadDashboard();dashLoaded=true;}
     setTimeout(function(){st.textContent=''},12000);
   }catch(e){st.textContent='⚠️ Error: '+e.message;setTimeout(function(){st.textContent=''},8000)}
 }
@@ -3251,7 +3276,7 @@ async function fixCompanyTypes(){
     var d=await r.json();
     var breakdown=(d.breakdown||[]).map(function(b){return b._id+': '+b.count}).join(', ');
     st.textContent='🏷️ Fixed '+d.fixed+' of '+d.total+' empty types → defaults applied. Breakdown: '+breakdown;
-    if(d.fixed>0){dashLoaded=false;contractLoaded=false;loadDashboard();dashLoaded=true;}
+    if(d.fixed>0){dashLoaded=false;contractLoaded=false;window._statsMem=null;window._statsStale=true;loadDashboard();dashLoaded=true;}
     setTimeout(function(){st.textContent=''},12000);
   }catch(e){st.textContent='⚠️ Error: '+e.message;setTimeout(function(){st.textContent=''},8000)}
 }
@@ -3264,7 +3289,7 @@ async function fixCountries(){
     if(!r.ok)throw new Error('Failed');
     var d=await r.json();
     st.textContent='Checked '+d.total+' records. Fixed '+d.fixed+'. '+d.remaining+' still unknown.';
-    if(d.fixed>0){dashLoaded=false;contractLoaded=false;loadDashboard();dashLoaded=true;}
+    if(d.fixed>0){dashLoaded=false;contractLoaded=false;window._statsMem=null;window._statsStale=true;loadDashboard();dashLoaded=true;}
   }catch(e){st.textContent='Error: '+e.message}
 }
 
@@ -3289,7 +3314,7 @@ async function cleanNonCyberJobs(){
     var r=await authFetch('/.netlify/functions/apify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cleanupNonCyber'})});
     var d=await r.json();
     st.textContent='✅ Checked '+d.checked+' LinkedIn jobs: '+d.deleted+' non-cyber removed, '+d.kept+' kept.';
-    if(d.deleted>0){dashLoaded=false;contractLoaded=false;loadDashboard();dashLoaded=true;}
+    if(d.deleted>0){dashLoaded=false;contractLoaded=false;window._statsMem=null;window._statsStale=true;loadDashboard();dashLoaded=true;}
   }catch(e){st.textContent='Error: '+e.message}
   finally{btn.disabled=false}
 }
@@ -3339,7 +3364,7 @@ async function enrichAllCompanies(){
       await new Promise(function(resolve){setTimeout(resolve,300)});
     }
     st.textContent='✅ Done! Enriched '+enriched+' companies. '+failed+' not found. Refresh dashboard to see sizes.';
-    if(enriched>0){dashLoaded=false;contractLoaded=false;loadDashboard();dashLoaded=true;}
+    if(enriched>0){dashLoaded=false;contractLoaded=false;window._statsMem=null;window._statsStale=true;loadDashboard();dashLoaded=true;}
   }catch(e){st.textContent='Error: '+e.message}
   finally{btn.disabled=false}
 }
@@ -3418,17 +3443,21 @@ async function reExtractFields(){
     if(!r.ok)throw new Error('Failed');
     var d=await r.json();
     st.textContent='Processed '+d.total+' jobs. Updated '+d.updated+' records.';
-    if(d.updated>0){dashLoaded=false;contractLoaded=false;loadDashboard();dashLoaded=true;}
+    if(d.updated>0){dashLoaded=false;contractLoaded=false;window._statsMem=null;window._statsStale=true;loadDashboard();dashLoaded=true;}
   }catch(e){st.textContent='Error: '+e.message}
 }
 
-async function loadContractPipeline(){
+async function loadContractPipeline(pre){
+  if(!pre){
   document.getElementById('contractLoading').style.display='block';
   document.getElementById('contractContent').style.display='none';
+  // #735: these three lists do not depend on the statistics, so they start at once instead of waiting for them
+  try{fetchRecentContracts()}catch(e){}
+  try{loadMyWork()}catch(e){}
+  try{loadOutreachBoard()}catch(e){}
+  }
   try{
-    var r=await authFetch('/.netlify/functions/job-db',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'stats',force:!!(window._statsForce||window._statsStale)})});
-    if(!r.ok)throw new Error('API returned '+r.status);
-    var d=await r.json();window._statsStale=false;
+    var d=pre||await statsGet();   // #735
     document.getElementById('dContract').textContent=d.contractTotal||0;
     document.getElementById('dContractNew').textContent=d.contractNew||0;
     document.getElementById('dAvgRate').textContent=d.avgRate||'-';
@@ -3439,10 +3468,7 @@ async function loadContractPipeline(){
     renderCSSPie('chartContractSkills',d.contractSkills||[],function(v){return "searchContractBySkill('"+v.replace(/'/g,"\\'")+"')"});
     renderCSSPie('chartContractCerts',d.contractCerts||[],function(v){return "searchContractBySkill('"+v.replace(/'/g,"\\'")+"')"});
     renderContractTable(d.contractByCompany||[]);
-    // Fetch latest 100 contract jobs
-    fetchRecentContracts();
-    loadMyWork();   // #604
-    loadOutreachBoard();   // #700
+    statsRefreshIfStale(d,function(d2){if(searchMode==='contract')loadContractPipeline(d2)});   // #735
   }catch(e){
     console.error('Contract pipeline error:',e);
     document.getElementById('contractLoading').textContent='Failed to load: '+e.message;
@@ -3915,7 +3941,7 @@ async function aiClassifyDrain(maxCalls,opts){
     }
   }catch(e){}
   _aiDrainBusy=false;
-  if(total){contractLoaded=false;try{if(document.getElementById('contractJobsList')&&cjData.length)loadContractPipeline()}catch(e){}}
+  if(total){contractLoaded=false;window._statsMem=null;window._statsStale=true;try{if(document.getElementById('contractJobsList')&&cjData.length)loadContractPipeline()}catch(e){}}
   return total;
 }
 async function cjClassifyEngagement(btn,ev){
@@ -3937,7 +3963,7 @@ async function cjClassifyEngagement(btn,ev){
     }
     var errTxt=Object.keys(errs).length?'\n\nAPI errors:\n'+Object.keys(errs).map(function(k){return errs[k]+'× '+k}).join('\n'):'';
     await uiAlert('AI engagement classification: '+done+' jobs classified'+(failed?', '+failed+' failed (retried automatically on the next run)':'')+'.\n'+Object.keys(tally).map(function(k){return k+': '+tally[k]}).join('\n')+'\n\nOffshore — yes: '+off.yes+' · no: '+off.no+' · unknown: '+off.unknown+errTxt+(done?'\n\nRefreshing the table.':''));
-    if(done){contractLoaded=false;await loadContractPipeline();contractLoaded=true}
+    if(done){contractLoaded=false;window._statsMem=null;window._statsStale=true;await loadContractPipeline();contractLoaded=true}
   }catch(e){await uiAlert('Failed: '+e.message)}
   btn.disabled=false;btn.textContent='🤖 AI classify engagement';
 }
@@ -4529,7 +4555,7 @@ async function resetUserSettings(){
 function applySettings(){
   perPage=parseInt(getSetting('perPage'))||25;
   cjPerPage=perPage;
-  dashLoaded=false;contractLoaded=false;
+  dashLoaded=false;contractLoaded=false;window._statsMem=null;window._statsStale=true;
   if(filtered.length)renderTable();
 }
 
@@ -4773,7 +4799,7 @@ async function saveUserScope(){
     await authFetch('/.netlify/functions/job-db',{method:'POST',body:JSON.stringify({action:'updateUser',userId:scopeEditUserId,updates:{allowedRegions:[],allowedCountries:countries}})});
     closeScopeDialog();
     loadUserList();
-    dashLoaded=false;contractLoaded=false; // #349: scope changed, dashboards stale
+    dashLoaded=false;contractLoaded=false;window._statsMem=null;window._statsStale=true; // #349: scope changed, dashboards stale
     document.getElementById('userMgmtStatus').textContent='✅ Scope updated ('+(countries.length?countries.length+' countries':'All')+'). Affected user should refresh their dashboard.';
     setTimeout(function(){document.getElementById('userMgmtStatus').textContent=''},4000);
   }catch(e){alert('Error: '+e.message)}
@@ -8543,8 +8569,8 @@ function closeContactPopup(){
     window._statsStale=true;   // the saved statistics are out of date: the next normal load asks the server for fresh ones
     if(patch)applyCompanyPatch(patch);
     if(searchMode==='contract'){dashLoaded=false}                      // Contract Pipeline is already up to date on screen
-    else if(searchMode==='dash'){contractLoaded=false;if(patch)refreshDashboard(true)}   // charts need new totals: reloaded quietly, page stays visible
-    else{dashLoaded=false;contractLoaded=false}
+    else if(searchMode==='dash'){contractLoaded=false;window._statsMem=null;window._statsStale=true;if(patch)refreshDashboard(true)}   // charts need new totals: reloaded quietly, page stays visible
+    else{dashLoaded=false;contractLoaded=false;window._statsMem=null;window._statsStale=true}
   }
 }
 var contactsChangedInPopup=false,_popupCompanyPatch=null;
